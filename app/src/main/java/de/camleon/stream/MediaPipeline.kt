@@ -151,17 +151,37 @@ class MediaPipeline(
 
     // ---- settings ----------------------------------------------------------------------------
 
-    /** Apply settings. Video/audio changes take effect immediately only while nothing is running. */
+    /**
+     * Apply settings. Quality/audio changes take effect immediately only while nothing is running;
+     * a new video bitrate also goes to the running encoder (stream and recording share it).
+     */
     @Synchronized
     fun updateSettings(newSettings: CaptureSettings) {
         settings = newSettings
         val s = rtmp ?: return
-        if (anythingRunning(s) || sameEncoderConfig(preparedFor, newSettings)) return
+        if (anythingRunning(s)) { applyBitrateLive(s, newSettings); return }
+        if (sameEncoderConfig(preparedFor, newSettings)) return
         reprepareAroundPreview(s, newSettings)
     }
 
+    /**
+     * Running encoder: MediaCodec takes a new target bitrate without a restart (RootEncoder's
+     * setVideoBitrateOnFly). Quality and audio are locked while running, so the bitrate is the only
+     * encoder value that can differ here. [preparedFor] deliberately keeps the bitrate of the last
+     * prepare: RootEncoder reports no result, so the next start after everything stopped re-prepares
+     * with the configured bitrate whether or not the live change took.
+     */
+    private fun applyBitrateLive(s: RtmpStream, st: CaptureSettings) {
+        val current = liveBitrateBps.takeIf { it > 0 } ?: preparedFor?.videoBitrateBps ?: return
+        if (current == st.videoBitrateBps) return
+        runCatching { s.setVideoBitrateOnFly(st.videoBitrateBps) }
+            .onSuccess { liveBitrateBps = st.videoBitrateBps; Log.i(TAG, "video bitrate → ${st.videoBitrateBps / 1000} kbps (live)") }
+            .onFailure { Log.w(TAG, "live bitrate change failed: ${it.message}") }
+    }
+    private var liveBitrateBps = 0   // last bitrate sent to the running encoder; 0 = none since the last prepare
+
     private fun sameEncoderConfig(a: CaptureSettings?, b: CaptureSettings) =
-        a != null && a.quality == b.quality && a.audioEnabled == b.audioEnabled
+        a != null && a.quality == b.quality && a.audioEnabled == b.audioEnabled && a.videoBitrateBps == b.videoBitrateBps
 
     private fun reprepareAroundPreview(s: RtmpStream, st: CaptureSettings): Boolean {
         val wasPreviewing = s.isOnPreview
@@ -184,7 +204,8 @@ class MediaPipeline(
      */
     private fun prepare(s: RtmpStream, st: CaptureSettings): Boolean = try {
         val q = st.quality
-        val videoOk = s.prepareVideo(q.width, q.height, q.bitrateBps, q.fps)
+        val videoOk = s.prepareVideo(q.width, q.height, st.videoBitrateBps, q.fps)
+        liveBitrateBps = 0
         val audio = st.audioEnabled
         if (audio != (s.audioSource !is NoAudioSource)) s.changeAudioSource(if (audio) MicrophoneSource() else NoAudioSource())
         s.getStreamClient().setOnlyVideo(!audio)

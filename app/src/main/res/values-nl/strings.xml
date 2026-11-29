@@ -100,6 +100,8 @@
     <string name="video_section">Video (stream + opname)</string>
     <string name="audio">Audio</string>
     <string name="preview_chip">Browserweergave: %1$s</string>
+    <string name="bitrate_chip">Bitrate: %1$s</string>
+    <string name="bitrate_auto">Automatisch (%1$s)</string>
     <string name="camera_chip">Camera: %1$s</string>
     <string name="zoom_label">Zoom %1$s×</string>
     <string name="zoom_hint">Zoom snijdt het sensorbeeld bij vóór het schalen (verliesvrij tot ongeveer 2× bij 1080p). De gimbal trackt met zijn eigen camera en ziet de zoom niet.</string>

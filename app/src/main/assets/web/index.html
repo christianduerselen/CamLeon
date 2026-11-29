@@ -170,6 +170,8 @@
         <label data-i18n="quality">Quality</label>
         <select id="quality" onchange="setSetting({quality:this.value})"></select>
         <div id="fpsnote" class="mut" style="margin:4px 0"></div>
+        <label data-i18n="bitrate">Video bitrate</label>
+        <select id="bitrate" onchange="setSetting({bitrate:this.value})"></select>
         <label data-i18n="previewQuality">Browser preview (per viewer, 30 fps)</label>
         <select id="previewQuality" onchange="setSetting({previewQuality:this.value})"></select>
         <div class="chk"><input type="checkbox" id="audio" onchange="setSetting({audio:this.checked})"><span data-i18n="audio">Audio</span></div>
@@ -385,6 +387,15 @@ async function refresh() {
     if (qlist.length && qsel.options.length !== qlist.length) {
       qsel.innerHTML = qlist.map(q => `<option value="${q.id}">${q.label}</option>`).join('');
     }
+    // video bitrate: automatic (= the selected quality's own) + the offered steps (+ a value set over the API)
+    const mbps = k => (k % 1000 ? (k / 1000).toFixed(1) : k / 1000) + ' Mbps';
+    const bsel = $('bitrate'), bcur = cfg.bitrateKbps || 0, bsteps = (s.preview && s.preview.bitrates) || [];
+    const bauto = (qlist.find(q => q.id === cfg.quality) || {}).bitrateKbps;
+    const bopts = [[0, t('bitrateAuto') + (bauto ? ' (' + mbps(bauto) + ')' : '')]]
+      .concat([...new Set(bsteps.concat(bcur || []))].sort((a, b) => a - b).map(k => [k, mbps(k)]));
+    const bsig = JSON.stringify(bopts);
+    if (bsel.dataset.sig !== bsig) { bsel.dataset.sig = bsig; bsel.innerHTML = bopts.map(o => `<option value="${o[0]}">${o[1]}</option>`).join(''); }
+    bsel.value = bcur;
     $('quality').value = cfg.quality; $('audio').checked = cfg.audioEnabled; $('screenMode').value = cfg.screenMode || 'ON';
     $('keepBg').checked = !!cfg.keepInBackground; $('keepBgHint').textContent = t(cfg.keepInBackground ? 'keepBgOn' : 'keepBgOff');
     const psel = $('previewQuality'), plist = (s.preview && s.preview.previewQualities) || [];

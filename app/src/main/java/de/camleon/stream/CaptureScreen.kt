@@ -466,6 +466,19 @@ private fun SettingsPanel(s: CaptureSettings, lk: CaptureSession.Locks, onChange
                     }
                 }
             }
+            // Video bitrate: automatic = the quality's own; the running encoder takes a change live → never locked
+            Box {
+                var bitrateMenu by remember { mutableStateOf(false) }
+                val auto = stringResource(R.string.bitrate_auto, CaptureSettings.mbpsLabel(s.quality.bitrateBps / 1000))
+                FilterChip(selected = true, onClick = { bitrateMenu = true },
+                    label = { Text(stringResource(R.string.bitrate_chip, if (s.bitrateKbps > 0) CaptureSettings.mbpsLabel(s.bitrateKbps) else auto)) })
+                DropdownMenu(expanded = bitrateMenu, onDismissRequest = { bitrateMenu = false }) {
+                    DropdownMenuItem(text = { Text(auto) }, onClick = { onChange(s.copy(bitrateKbps = 0)); bitrateMenu = false })
+                    CaptureSettings.BITRATE_STEPS_KBPS.forEach { k ->
+                        DropdownMenuItem(text = { Text(CaptureSettings.mbpsLabel(k)) }, onClick = { onChange(s.copy(bitrateKbps = k)); bitrateMenu = false })
+                    }
+                }
+            }
             ToggleRow(stringResource(R.string.audio), s.audioEnabled, enabled = !lk.video) { onChange(s.copy(audioEnabled = it)) }
             // Zoom = sensor crop, live, never locked (keeps the capture format)
             val cam = CaptureSession.camera.currentCamera()

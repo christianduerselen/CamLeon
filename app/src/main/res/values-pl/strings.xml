@@ -100,6 +100,8 @@
     <string name="video_section">Wideo (stream + nagrywanie)</string>
     <string name="audio">Dźwięk</string>
     <string name="preview_chip">Podgląd w przeglądarce: %1$s</string>
+    <string name="bitrate_chip">Bitrate: %1$s</string>
+    <string name="bitrate_auto">Automatycznie (%1$s)</string>
     <string name="camera_chip">Kamera: %1$s</string>
     <string name="zoom_label">Zoom %1$s×</string>
     <string name="zoom_hint">Zoom przycina obraz z sensora przed skalowaniem (bez strat do około 2× przy 1080p). Gimbal śledzi własną kamerą i go nie widzi.</string>

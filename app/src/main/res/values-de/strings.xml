@@ -93,6 +93,8 @@
     <string name="video_section">Video (Stream + Aufnahme)</string>
     <string name="audio">Audio</string>
     <string name="preview_chip">Browser-Vorschau: %1$s</string>
+    <string name="bitrate_chip">Bitrate: %1$s</string>
+    <string name="bitrate_auto">Automatisch (%1$s)</string>
     <string name="camera_chip">Kamera: %1$s</string>
     <string name="zoom_label">Zoom %1$s×</string>
     <string name="zoom_hint">Zoom schneidet das Sensorbild vor der Skalierung zu (bis etwa 2× verlustfrei bei 1080p). Der Gimbal trackt mit eigener Kamera und sieht ihn nicht.</string>

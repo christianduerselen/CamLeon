@@ -23,6 +23,10 @@ streaming and local recording, plus a browser control page with live preview in 
 - Qualities: 720p30, 1080p30 and 1080p60. 1080p60 is only offered when the camera supports 60 fps
   at 1080p for apps (e.g. moto g51 5G: yes; Galaxy S22 Ultra: no). At 60 fps the exposure time is
   at most 1/60 s, so in dim light the picture gets darker or noisier than at 30 fps.
+- Video bitrate (since 1.7.0): "Automatic" uses the quality's own (2.5 / 4.5 / 6 Mbps), or pick
+  2.5 … 20 Mbps. It applies to stream and recording alike (one encoder) and can be changed while
+  they run. Fast pans, 60 fps and a noisy picture in dim light need more; a stream needs an upload
+  that carries it.
 
 ## At a glance
 
@@ -148,13 +152,16 @@ POST /api/tracking?on=true|false
 POST /api/streaming?on=true|false
 POST /api/recording?on=true|false
 GET  /api/status
-POST /api/settings?quality=P1080&audio=true&previewQuality=P540&url=rtmp://...&sport=BASKETBALL&variant=full_high&youth=false&yawRange=120&acceleration=800&screenMode=ON&keepInBackground=false&camera=<id>&zoom=1.5&keepTilt=true&speed=50
+POST /api/settings?quality=P1080&bitrate=8000&audio=true&previewQuality=P540&url=rtmp://...&sport=BASKETBALL&variant=full_high&youth=false&yawRange=120&acceleration=800&screenMode=ON&keepInBackground=false&camera=<id>&zoom=1.5&keepTilt=true&speed=50
 POST /api/gimbal/move?yaw=-100..100&pitch=-100..100      POST /api/gimbal/stop
 POST /api/gimbal/home?axis=yaw|pitch                     POST /api/gimbal/home/cancel
 GET  /api/snapshot.jpg                                    (current camera frame at capture resolution)
 GET  /api/recordings                                     GET  /api/recordings/file?name=…[&download=1]
 POST /api/recordings/delete?name=…
 ```
+
+`bitrate` is the video bitrate in kbit/s (500–30000; `0` = automatic, the quality's own). The status
+reports it as `settings.bitrateKbps` (as set) and `settings.videoBitrateKbps` (what the encoder gets).
 
 ### Recordings
 

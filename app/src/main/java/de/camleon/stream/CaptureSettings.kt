@@ -20,6 +20,9 @@ data class CaptureSettings(
     val tracking: TrackingSettings = TrackingSettings(),
     // --- Video (shared by stream, recording and preview)
     val quality: Quality = Quality.P720,
+    // --- Video bitrate of stream and recording in kbit/s; 0 = automatic (the quality's own default).
+    //     Never locked: the running encoder takes a new bitrate live.
+    val bitrateKbps: Int = 0,
     val audioEnabled: Boolean = true,
     // --- Browser preview (WebRTC): cap per viewer, independent of the stream/recording encoder
     val previewQuality: PreviewQuality = PreviewQuality.P540,
@@ -43,11 +46,15 @@ data class CaptureSettings(
         DIM("dim: black screen, tap to wake"),
         TIMEOUT("system timeout: screen turns off by itself"),
     }
+    /** [bitrateBps] = the automatic video bitrate of this quality (used while [bitrateKbps] is 0). */
     enum class Quality(val label: String, val width: Int, val height: Int, val fps: Int, val bitrateBps: Int) {
-        P720("720p · 30fps · 2.5 Mbps", 1280, 720, 30, 2_500_000),
-        P1080("1080p · 30fps · 4.5 Mbps", 1920, 1080, 30, 4_500_000),
-        P1080_60("1080p · 60fps · 6 Mbps", 1920, 1080, 60, 6_000_000),
+        P720("720p · 30fps", 1280, 720, 30, 2_500_000),
+        P1080("1080p · 30fps", 1920, 1080, 30, 4_500_000),
+        P1080_60("1080p · 60fps", 1920, 1080, 60, 6_000_000),
     }
+
+    /** Video bitrate the encoder really gets: the chosen one, or the quality's default on automatic. */
+    val videoBitrateBps: Int get() = if (bitrateKbps > 0) bitrateKbps * 1000 else quality.bitrateBps
 
     /** Browser preview cap per viewer (always 30 fps; never above the capture resolution). */
     enum class PreviewQuality(val label: String, val height: Int, val bitrateBps: Int) {
@@ -67,6 +74,8 @@ data class CaptureSettings(
         put("recordAutoStart", recordAutoStart)
         put("trackingAutoStart", trackingAutoStart)
         put("quality", quality.name)
+        put("bitrateKbps", bitrateKbps)                       // 0 = automatic
+        put("videoBitrateKbps", videoBitrateBps / 1000)       // what the encoder gets
         put("audioEnabled", audioEnabled)
         put("previewQuality", previewQuality.name)
         put("cameraId", cameraId)
@@ -84,6 +93,7 @@ data class CaptureSettings(
         recordAutoStart = p["recordAutoStart"]?.toBooleanStrictOrNull() ?: recordAutoStart,
         trackingAutoStart = p["trackingAutoStart"]?.toBooleanStrictOrNull() ?: trackingAutoStart,
         quality = p["quality"]?.let { q -> Quality.entries.firstOrNull { it.name == q } } ?: quality,
+        bitrateKbps = (p["bitrate"] ?: p["bitrateKbps"])?.toIntOrNull()?.let(::coerceBitrateKbps) ?: bitrateKbps,
         audioEnabled = (p["audio"] ?: p["audioEnabled"])?.toBooleanStrictOrNull() ?: audioEnabled,
         previewQuality = p["previewQuality"]?.let { q -> PreviewQuality.entries.firstOrNull { it.name.equals(q, true) } } ?: previewQuality,
         cameraId = p["camera"] ?: p["cameraId"] ?: cameraId,
@@ -98,12 +108,25 @@ data class CaptureSettings(
         private const val PREFS = "capture_settings"
         private const val KEY = "json"
 
+        /** Video bitrates offered in the app and on the control page (kbit/s); the API takes any value in range. */
+        val BITRATE_STEPS_KBPS = listOf(2_500, 4_500, 6_000, 8_000, 10_000, 12_000, 16_000, 20_000)
+        private const val BITRATE_MIN_KBPS = 500
+        private const val BITRATE_MAX_KBPS = 30_000
+
+        /** 0 (or less) = automatic; everything else is kept inside what a phone encoder sensibly takes. */
+        fun coerceBitrateKbps(kbps: Int): Int = if (kbps <= 0) 0 else kbps.coerceIn(BITRATE_MIN_KBPS, BITRATE_MAX_KBPS)
+
+        /** "6 Mbps", "2.5 Mbps" — for the labels in the app (the control page formats its own). */
+        fun mbpsLabel(kbps: Int): String =
+            (if (kbps % 1000 == 0) (kbps / 1000).toString() else String.format(java.util.Locale.ROOT, "%.1f", kbps / 1000.0)) + " Mbps"
+
         fun fromJson(o: JSONObject): CaptureSettings = CaptureSettings(
             rtmpUrl = o.optString("rtmpUrl", ""),
             streamAutoStart = o.optBoolean("streamAutoStart", false),
             recordAutoStart = o.optBoolean("recordAutoStart", false),
             trackingAutoStart = o.optBoolean("trackingAutoStart", false),
             quality = runCatching { Quality.valueOf(o.optString("quality", Quality.P720.name)) }.getOrDefault(Quality.P720),
+            bitrateKbps = coerceBitrateKbps(o.optInt("bitrateKbps", 0)),
             audioEnabled = o.optBoolean("audioEnabled", true),
             previewQuality = runCatching { PreviewQuality.valueOf(o.optString("previewQuality", PreviewQuality.P540.name)) }.getOrDefault(PreviewQuality.P540),
             cameraId = o.optString("cameraId", ""),

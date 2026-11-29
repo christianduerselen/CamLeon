@@ -100,6 +100,8 @@
     <string name="video_section">Video (yayın + kayıt)</string>
     <string name="audio">Ses</string>
     <string name="preview_chip">Tarayıcı önizlemesi: %1$s</string>
+    <string name="bitrate_chip">Bit hızı: %1$s</string>
+    <string name="bitrate_auto">Otomatik (%1$s)</string>
     <string name="camera_chip">Kamera: %1$s</string>
     <string name="zoom_label">Zoom %1$s×</string>
     <string name="zoom_hint">Zoom, sensör görüntüsünü ölçeklemeden önce kırpar (1080p\'de yaklaşık 2×\'e kadar kayıpsız). Gimbal kendi kamerasıyla takip eder ve zoomu görmez.</string>

@@ -164,8 +164,9 @@ object CaptureSession {
      *  - recording (nothing of its own) while recording,
      *  The three auto-start switches only matter at the next app start → never locked.
      *  - video     (camera, quality, audio) while streaming OR recording — the encoder cannot be re-prepared mid-run.
-     *  The browser preview quality and the zoom are never locked: the preview only changes the per-viewer
-     *  WebRTC encoders, the zoom is a crop inside the camera and keeps the capture format.
+     *  The browser preview quality, the zoom and the video bitrate are never locked: the preview only changes
+     *  the per-viewer WebRTC encoders, the zoom is a crop inside the camera and keeps the capture format, and
+     *  the running encoder takes a new bitrate live.
      * Locked groups keep their old values no matter where the change comes from (phone, web, API).
      */
     data class Locks(val tracking: Boolean, val streaming: Boolean, val recording: Boolean) {
@@ -225,7 +226,7 @@ object CaptureSession {
 
     /** Phone health block (also shown in the app's status card): battery, power, thermal, storage. */
     fun phoneStatus(): JSONObject = _settings.value.let { s ->
-        de.camleon.common.PhoneStatus.toJson(appContext, s.quality.bitrateBps.toLong() + if (s.audioEnabled) AUDIO_BITRATE_BPS else 0L)
+        de.camleon.common.PhoneStatus.toJson(appContext, s.videoBitrateBps.toLong() + if (s.audioEnabled) AUDIO_BITRATE_BPS else 0L)
     }
 
     fun setStreaming(on: Boolean): Boolean = if (on) media.startStreaming(_settings.value) else { media.stopStreaming(); true }
@@ -630,7 +631,8 @@ object CaptureSession {
                 put("cameras", org.json.JSONArray().apply { camera.backCameras().forEach { c -> put(JSONObject().put("id", c.id).put("label", c.label).put("fov", c.fovDeg).put("mp", c.megapixels)) } })
                 put("camera", camera.currentCameraId() ?: ""); put("zoom", camera.zoom.toDouble())
                 camera.currentCamera()?.let { put("minZoom", Math.round(it.minZoom * 10) / 10.0); put("maxZoom", Math.round(it.maxZoom * 10) / 10.0) }   // 0.6, not 0.6000000238
-                put("supportedQualities", org.json.JSONArray().apply { supportedQualities().forEach { q -> put(JSONObject().put("id", q.name).put("label", q.label)) } });
+                put("supportedQualities", org.json.JSONArray().apply { supportedQualities().forEach { q -> put(JSONObject().put("id", q.name).put("label", q.label).put("bitrateKbps", q.bitrateBps / 1000)) } });
+                put("bitrates", org.json.JSONArray(CaptureSettings.BITRATE_STEPS_KBPS))   // offered video bitrates (kbit/s); settings.bitrateKbps 0 = automatic = the quality's bitrateKbps
                 put("previewQualities", org.json.JSONArray().apply { CaptureSettings.PreviewQuality.entries.forEach { q -> put(JSONObject().put("id", q.name).put("label", q.label)) } }); camera.lastError?.let { put("error", it) } })
             put("settings", s.toJson())
             put("link", linkJson())
