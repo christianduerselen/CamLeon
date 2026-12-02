@@ -89,6 +89,9 @@ class WebRtcCamera(private val context: Context) {
         return if (best != null) best.width to best.height else w to h
     }
 
+    /** How the camera focuses right now: "auto", or "fixed … dpt" on a wide lens (zoom below 1); "" before the start. */
+    fun focusMode(): String = if (started) FpsCamera2Capturer.activeFocus() else ""
+
     /** Debug builds (/api/video/capture): force a capture size to see which sensor mode a camera picks; 0x0 = automatic. */
     @Synchronized
     fun setCaptureOverride(w: Int, h: Int): String {

@@ -21,6 +21,11 @@ public class FpsCamera2Capturer extends Camera2Capturer {
     FpsCamera2Session.setZoom(ratio);
   }
 
+  /** How the running session focuses ("auto", "fixed 0.58 dpt"); see FpsCamera2Session.applyFocusForZoom. */
+  public static String activeFocus() {
+    return FpsCamera2Session.activeFocus;
+  }
+
   /** Upper bound (fps) of the AE range the camera currently runs with; 0 = not started yet. */
   public static int activeMaxFps() {
     return FpsCamera2Session.activeMaxFps;

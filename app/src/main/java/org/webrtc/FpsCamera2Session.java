@@ -188,6 +188,7 @@ class FpsCamera2Session implements CameraSession {
         chooseStabilizationMode(captureRequestBuilder);
         chooseFocusMode(captureRequestBuilder);
         applyZoom(captureRequestBuilder);
+        applyFocusForZoom(captureRequestBuilder);
 
         captureRequestBuilder.addTarget(surface);
         requestBuilder = captureRequestBuilder;
@@ -294,6 +295,7 @@ class FpsCamera2Session implements CameraSession {
     if (state != SessionState.RUNNING || captureSession == null || requestBuilder == null) return;
     try {
       applyZoom(requestBuilder);
+      applyFocusForZoom(requestBuilder);
       captureSession.setRepeatingRequest(
           requestBuilder.build(), new CameraCaptureCallback(), cameraThreadHandler);
     } catch (CameraAccessException | IllegalStateException e) {
@@ -323,6 +325,74 @@ class FpsCamera2Session implements CameraSession {
     int w = Math.round(arr.width() / z), h = Math.round(arr.height() / z);
     int x = arr.left + (arr.width() - w) / 2, y = arr.top + (arr.height() - h) / 2;
     b.set(CaptureRequest.SCALER_CROP_REGION, new Rect(x, y, x + w, y + h));
+  }
+
+  // ---- CamLeon: focus ------------------------------------------------------------------------
+
+  /** How the running session focuses, for the status ("auto", "fixed 0.58 dpt"); "" before the first start. */
+  static volatile String activeFocus = "";
+  @Nullable private Float wideFocusDiopters;   // null = not looked up yet; 0 = keep auto-focus
+
+  /**
+   * Zoom below 1 uses the wide lens of a logical multi-camera. Its continuous auto-focus is not
+   * dependable everywhere: a Pixel 9 ultra-wide (which doubles as the macro lens) parked at its 2 cm
+   * near limit after the switch from the main lens, reported "focused", and a triggered auto-focus run
+   * did not bring it back. A lens that wide is sharp from well under a metre to infinity at one
+   * setting, so use that instead: manual focus at half the lens's hyperfocal dioptre value (sharper far
+   * away, where the action is). From 1x on the main lens keeps continuous video auto-focus.
+   * No usable data for the wide lens (no hyperfocal distance, fixed focus, uncalibrated units) = auto.
+   */
+  private void applyFocusForZoom(CaptureRequest.Builder b) {
+    final float fixed = zoomRatio < 1f ? wideLensFocus() : 0f;
+    if (fixed > 0f) {
+      b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
+      b.set(CaptureRequest.LENS_FOCUS_DISTANCE, fixed);
+      activeFocus = String.format(java.util.Locale.ROOT, "fixed %.2f dpt", fixed);
+      return;
+    }
+    final int[] modes = cameraCharacteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
+    if (modes != null) {
+      for (int mode : modes) {
+        if (mode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO) {
+          b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+          activeFocus = "auto";
+          return;
+        }
+      }
+    }
+    activeFocus = "none";
+  }
+
+  /** Focus setting (dioptres) for the widest lens behind this logical camera; 0 = unknown or not usable. */
+  private float wideLensFocus() {
+    if (wideFocusDiopters != null) return wideFocusDiopters;
+    float result = 0f;
+    try {
+      if (Build.VERSION.SDK_INT >= 28) {
+        double widest = 0;
+        for (String id : cameraCharacteristics.getPhysicalCameraIds()) {
+          final CameraCharacteristics c = cameraManager.getCameraCharacteristics(id);
+          final float[] focal = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+          final android.util.SizeF size = c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+          if (focal == null || focal.length == 0 || size == null) continue;
+          final double view = size.getWidth() / focal[0];
+          if (view <= widest) continue;
+          widest = view;
+          final Float hyperfocal = c.get(CameraCharacteristics.LENS_INFO_HYPERFOCAL_DISTANCE);
+          final Float nearest = c.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+          final Integer calibration = c.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION);
+          final boolean usable = hyperfocal != null && hyperfocal > 0f && nearest != null && nearest > 0f
+              && calibration != null
+              && calibration != CameraMetadata.LENS_INFO_FOCUS_DISTANCE_CALIBRATION_UNCALIBRATED;
+          result = usable ? hyperfocal / 2f : 0f;
+        }
+      }
+    } catch (CameraAccessException | RuntimeException e) {
+      Logging.w(TAG, "wide lens focus lookup failed: " + e);
+    }
+    Logging.d(TAG, "wide lens focus: " + result + " dpt");
+    wideFocusDiopters = result;
+    return result;
   }
 
   private static class CameraCaptureCallback extends CameraCaptureSession.CaptureCallback {

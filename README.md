@@ -14,6 +14,11 @@ streaming and local recording, plus a browser control page with live preview in 
 - Camera: the rear camera is selectable when the phone exposes several to apps (labelled by field of
   view and megapixels), and a zoom crops the sensor image before scaling — live, for stream, recording
   and preview alike, lossless up to about 2× at 1080p. The gimbal tracks with its own camera.
+  Focus (since 1.8.1): from 1× on the camera focuses continuously by itself; below 1×, on the wide
+  lens, CamLeon sets a fixed far focus (sharp from well under a metre to infinity), because the wide
+  lens's auto-focus is not dependable everywhere — on a Pixel 9 it could stay at its close-up limit
+  after the switch from the main lens and leave the picture blurred. The status shows the mode as
+  `preview.focus` ("auto" or "fixed … dpt").
 - Streaming/recording: RootEncoder (H.264/AAC), one encoder shared by stream and recording. Since
   1.8.0 every frame keeps the camera's capture time on its way through the encoder, so stream and
   file have the camera's frame spacing (before, the time a frame left the encoder was used, which

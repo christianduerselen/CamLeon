@@ -629,7 +629,7 @@ object CaptureSession {
             put("preview", JSONObject().apply { put("cameraStarted", camera.started); put("cameraLost", camera.lost); put("viewers", camera.viewerCount())
                 put("capture", "${camera.width}x${camera.height}@${camera.effectiveFps()}"); put("requestedFps", camera.fps); put("cameraMaxFps", camera.maxFpsFor(camera.width, camera.height));
                 put("cameras", org.json.JSONArray().apply { camera.backCameras().forEach { c -> put(JSONObject().put("id", c.id).put("label", c.label).put("fov", c.fovDeg).put("mp", c.megapixels)) } })
-                put("camera", camera.currentCameraId() ?: ""); put("zoom", camera.zoom.toDouble())
+                put("camera", camera.currentCameraId() ?: ""); put("zoom", camera.zoom.toDouble()); put("focus", camera.focusMode())
                 camera.currentCamera()?.let { put("minZoom", Math.round(it.minZoom * 10) / 10.0); put("maxZoom", Math.round(it.maxZoom * 10) / 10.0) }   // 0.6, not 0.6000000238
                 put("supportedQualities", org.json.JSONArray().apply { supportedQualities().forEach { q -> put(JSONObject().put("id", q.name).put("label", q.label).put("bitrateKbps", q.bitrateBps / 1000)) } });
                 put("encoderFeed", JSONObject().put("active", media.feedActive).put("alive", media.feedAlive).put("kicks", media.feedKicks))   // camera → stream/recording encoder and the phone's own preview
