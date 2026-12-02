@@ -126,6 +126,15 @@ class ControlServer(private val context: Context, port: Int = DEFAULT_PORT) : Na
                 uri == "/api/webrtc/stats" -> json(CaptureSession.camera.statsAll())
                 uri == "/api/video/orient" && post -> json(JSONObject().put("applied", CaptureSession.media.setOrientation(
                     param("camera")?.toIntOrNull(), param("rotation")?.toIntOrNull(), param("portrait")?.toBooleanStrictOrNull(), param("forced"))))
+                uri == "/api/video/capture" && post -> json(JSONObject().put("applied", CaptureSession.camera.setCaptureOverride(
+                    param("w")?.toIntOrNull() ?: 0, param("h")?.toIntOrNull() ?: 0)))
+                uri == "/api/video/feed" && post -> {
+                    param("auto")?.toBooleanStrictOrNull()?.let { CaptureSession.media.feedAutoKick = it }
+                    if (param("stall") == "true") CaptureSession.media.debugStallFeed()
+                    val kicked = if (param("kick") == "true") CaptureSession.media.kickFeed() else false
+                    json(JSONObject().put("auto", CaptureSession.media.feedAutoKick).put("kicked", kicked)
+                        .put("alive", CaptureSession.media.feedAlive).put("kicks", CaptureSession.media.feedKicks))
+                }
                 uri == "/api/snapshot.jpg" -> {
                     val jpg = CaptureSession.camera.snapshotJpeg() ?: CaptureSession.media.snapshotJpeg() ?: return newFixedLengthResponse(Response.Status.SERVICE_UNAVAILABLE, MIME_PLAINTEXT, "camera not running")
                     newFixedLengthResponse(Response.Status.OK, "image/jpeg", java.io.ByteArrayInputStream(jpg), jpg.size.toLong()).also { it.addHeader("Cache-Control", "no-store") }
@@ -203,7 +212,7 @@ class ControlServer(private val context: Context, port: Int = DEFAULT_PORT) : Na
 
     private val DEBUG_ONLY = setOf(
         "/api/ble/send", "/api/ble/op", "/api/ble/crcinit", "/api/ble/log", "/api/ble/log/clear",
-        "/api/webrtc/stats", "/api/video/orient",
+        "/api/webrtc/stats", "/api/video/orient", "/api/video/capture", "/api/video/feed",
     )
 
     companion object { const val DEFAULT_PORT = 8080; private const val TAG = "ControlServer" }

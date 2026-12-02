@@ -54,11 +54,47 @@ class WebRtcCamera(private val context: Context) {
      */
     @Synchronized
     fun setCaptureFormat(w: Int, h: Int, f: Int) {
-        if (w == width && h == height && f == fps) return
-        width = w; height = h; fps = f
-        if (started) runCatching { capturer?.changeCaptureFormat(w, h, f) }
-            .onSuccess { Log.i(TAG, "capture format changed to ${w}x$h@$f") }
+        encW = w; encH = h
+        applyCaptureFormat(f)
+    }
+    private var encW = 1280; private var encH = 720
+    private var overrideW = 0; private var overrideH = 0
+
+    /** [width]x[height] = what the camera is asked for: the encoder size, or a larger one (see [captureSizeFor]). */
+    private fun applyCaptureFormat(f: Int) {
+        val (cw, ch) = if (overrideW > 0 && overrideH > 0) overrideW to overrideH else captureSizeFor(encW, encH, f)
+        if (cw == width && ch == height && f == fps) return
+        width = cw; height = ch; fps = f
+        if (started) runCatching { capturer?.changeCaptureFormat(cw, ch, f) }
+            .onSuccess { Log.i(TAG, "capture format changed to ${cw}x$ch@$f (encoder ${encW}x$encH)") }
             .onFailure { Log.w(TAG, "changeCaptureFormat failed: ${it.message}") }
+    }
+
+    /**
+     * Capture size for an encoder format: one step larger than the output wherever the camera offers
+     * it at the wanted frame rate — the smallest size of the same aspect ratio that is 1.3–1.6× as wide
+     * (2688x1512 for 1080p, 1792x1008 for 720p on a Pixel 9); the fan-out renderer scales down to the
+     * encoder size. Why: a camera picks its sensor readout from the stream size, and a stream only as
+     * large as the output can get a low-resolution readout (Pixel 9 ultra-wide: 1920x1080 raw instead of
+     * 4032x2272 for 1080p60 and for 720p30 → soft, noisy picture, worse the more the zoom crops).
+     * A camera without such a size keeps the encoder size.
+     */
+    private fun captureSizeFor(w: Int, h: Int, f: Int): Pair<Int, Int> {
+        val name = deviceName ?: defaultBackCamera() ?: return w to h
+        val best = runCatching {
+            Camera2Enumerator(context).getSupportedFormats(name).orEmpty()
+                .filter { it.framerate.max >= f * 1000 && it.width * h == it.height * w && it.width * 10 >= w * 13 && it.width * 10 <= w * 16 }
+                .minByOrNull { it.width }
+        }.getOrNull()
+        return if (best != null) best.width to best.height else w to h
+    }
+
+    /** Debug builds (/api/video/capture): force a capture size to see which sensor mode a camera picks; 0x0 = automatic. */
+    @Synchronized
+    fun setCaptureOverride(w: Int, h: Int): String {
+        overrideW = w; overrideH = h
+        applyCaptureFormat(fps)
+        return "${width}x$height@$fps (encoder ${encW}x$encH)"
     }
 
     private val eglBase: EglBase = EglBase.create()
@@ -74,6 +110,8 @@ class WebRtcCamera(private val context: Context) {
     /** Camera2 id in use (or selected for the next start); null = default back camera. */
     @Volatile private var deviceName: String? = null
     @Volatile var zoom = 1f; private set
+    /** Frames the camera has delivered since the app started. */
+    val framesCaptured: Long get() = landscapeLock?.frames ?: 0L
     /** True after the camera was taken away (error / disconnect / freeze) until frames flow again. */
     @Volatile var lost = false; private set
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -179,7 +217,12 @@ class WebRtcCamera(private val context: Context) {
         if (target == (deviceName ?: defaultBackCamera())) { deviceName = target; return effective }
         deviceName = target
         if (started) capturer?.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
-            override fun onCameraSwitchDone(isFrontCamera: Boolean) { Log.i(TAG, "switched to camera $target") }
+            override fun onCameraSwitchDone(isFrontCamera: Boolean) {
+                Log.i(TAG, "switched to camera $target")
+                // The new camera may offer other capture sizes. Not from inside libwebrtc's callback (it holds
+                // the capturer's state lock on the camera thread): re-evaluate from the main thread.
+                main.post { synchronized(this@WebRtcCamera) { applyCaptureFormat(fps) } }
+            }
             override fun onCameraSwitchError(e: String) { Log.w(TAG, "camera switch failed: $e"); markLost("camera switch failed: $e") }
         }, target)
         setZoom(zoom)   // clamp to the new camera's range
@@ -217,7 +260,7 @@ class WebRtcCamera(private val context: Context) {
             FpsCamera2Capturer.setZoom(zoom)   // native library is loaded now; the session applies it on configure
             val h = SurfaceTextureHelper.create("CamCapture", eglBase.eglBaseContext)
             val src = factory.createVideoSource(cap.isScreencast)
-            cap.initialize(h, context, LandscapeLock(src.capturerObserver).also { landscapeLock = it })
+            cap.initialize(h, context, LandscapeLock(src.capturerObserver) { previewMaxHeight }.also { landscapeLock = it })
             cap.startCapture(width, height, fps)
             track = factory.createVideoTrack("cam0", src).also { it.setEnabled(true) }
             helper = h; capturer = cap; source = src
@@ -264,12 +307,14 @@ class WebRtcCamera(private val context: Context) {
     // ---- snapshot ---------------------------------------------------------------------------
 
     /**
-     * JPEG of the next camera frame, straight from the capture track. Works whenever the camera runs —
-     * also with the phone locked and neither stream nor recording on, when the encoder pipeline (and
-     * with it RootEncoder's own photo grab) is idle. Null if no frame arrives within 2 s.
+     * JPEG of the next camera frame at capture size, taken at the capturer (the track carries the
+     * preview-sized frames). Works whenever the camera runs — also with the phone locked and neither
+     * stream nor recording on, when the encoder pipeline (and with it RootEncoder's own photo grab) is
+     * idle. Null if no frame arrives within 2 s.
      */
+    @Synchronized
     fun snapshotJpeg(quality: Int = 80): ByteArray? {
-        val t = track ?: return null
+        val lock = landscapeLock ?: return null
         val done = CountDownLatch(1)
         var out: ByteArray? = null
         val sink = object : org.webrtc.VideoSink {
@@ -281,8 +326,8 @@ class WebRtcCamera(private val context: Context) {
                 done.countDown()
             }
         }
-        t.addSink(sink)
-        try { done.await(2, TimeUnit.SECONDS) } finally { t.removeSink(sink) }
+        lock.snapshot = sink
+        try { done.await(2, TimeUnit.SECONDS) } finally { lock.snapshot = null }
         return out
     }
 
@@ -387,7 +432,8 @@ class WebRtcCamera(private val context: Context) {
     /**
      * Browser preview is for watching and re-aiming, not for detail: cap it at [previewMaxHeight] /
      * 30 fps / [previewMaxBitrateBps] per viewer (each viewer has its own encoder; less heat). The cap
-     * never upscales: a 720p capture stays 720p whatever the setting.
+     * never upscales: a 720p capture stays 720p whatever the setting. The height is applied to the
+     * frames themselves (LandscapeLock), so the sender does no scaling of its own.
      * On a weak link keep the frame rate and drop resolution, so manual control stays fluid.
      * Must run after setLocalDescription: before negotiation the sender of a transceiver created by the
      * browser's offer has no encodings yet, and the limits would silently not apply.
@@ -396,7 +442,7 @@ class WebRtcCamera(private val context: Context) {
         val params = sender.parameters
         params.encodings.forEach { e ->
             e.maxFramerate = 30; e.maxBitrateBps = previewMaxBitrateBps
-            e.scaleResolutionDownBy = if (height > previewMaxHeight) height / previewMaxHeight.toDouble() else 1.0
+            e.scaleResolutionDownBy = 1.0
         }
         params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
         val ok = sender.setParameters(params)
@@ -499,17 +545,37 @@ class WebRtcCamera(private val context: Context) {
  * are replaced by the last landscape rotation seen (0° by default = landscape with the camera on the
  * left, the usual mount). [tap] gets every frame first, before libwebrtc's adapter (RootEncoder output).
  */
-private class LandscapeLock(private val downstream: org.webrtc.CapturerObserver) : org.webrtc.CapturerObserver {
+private class LandscapeLock(
+    private val downstream: org.webrtc.CapturerObserver,
+    private val previewMaxHeight: () -> Int,
+) : org.webrtc.CapturerObserver {
     @Volatile private var lastLandscape = 0
+    /** Frames delivered by the camera so far. */
+    @Volatile var frames = 0L; private set
+    /** Full capture frames for the stream/recording encoder (RootEncoder fan-out). */
     @Volatile var tap: org.webrtc.VideoSink? = null
+    /** Full capture frames for a snapshot; set only while one is being taken. */
+    @Volatile var snapshot: org.webrtc.VideoSink? = null
     override fun onCapturerStarted(success: Boolean) = downstream.onCapturerStarted(success)
     override fun onCapturerStopped() = downstream.onCapturerStopped()
     override fun onFrameCaptured(frame: org.webrtc.VideoFrame) {
+        frames++
         val r = frame.rotation
         if (r == 0 || r == 180) lastLandscape = r
         val out = if (r == 0 || r == 180) frame
             else org.webrtc.VideoFrame(frame.buffer, lastLandscape, frame.timestampNs)   // buffer stays owned by the original frame (no extra retain/release)
         tap?.onFrame(out)   // EglRenderer retains the buffer itself while it renders
-        downstream.onFrameCaptured(out)
+        snapshot?.onFrame(out)
+        // Browser preview: scale to the preview height HERE. The sender's scaleResolutionDownBy is not
+        // honoured by hardware encoders that follow the frame size (Pixel 9: every viewer got the full
+        // capture frame whatever the setting). For a texture frame this only changes its size and
+        // sampling matrix; the viewer's encoder draws it at that size.
+        val b = out.buffer
+        val short = minOf(b.width, b.height); val maxH = previewMaxHeight()
+        if (short <= maxH) { downstream.onFrameCaptured(out); return }
+        val tw = (b.width.toLong() * maxH / short).toInt() and 1.inv()
+        val th = (b.height.toLong() * maxH / short).toInt() and 1.inv()
+        val scaled = b.cropAndScale(0, 0, b.width, b.height, tw, th)
+        try { downstream.onFrameCaptured(org.webrtc.VideoFrame(scaled, out.rotation, out.timestampNs)) } finally { scaled.release() }
     }
 }

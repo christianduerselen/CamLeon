@@ -23,6 +23,12 @@ streaming and local recording, plus a browser control page with live preview in 
 - Qualities: 720p30, 1080p30 and 1080p60. 1080p60 is only offered when the camera supports 60 fps
   at 1080p for apps (e.g. moto g51 5G: yes; Galaxy S22 Ultra: no). At 60 fps the exposure time is
   at most 1/60 s, so in dim light the picture gets darker or noisier than at 30 fps.
+  Since 1.7.1 every quality asks the camera for a fixed frame rate where it has one ("60 to 60"
+  rather than "15 to 60", which let a Pixel 9 fall back to 30 in dim light; a dark scene then gets
+  darker instead of slower) and, where the camera offers it, captures one size larger than the
+  output (for example 2688x1512 for 1080p) and scales down: a camera may read its sensor at a low
+  resolution when the stream is only as large as the output (Pixel 9 ultra-wide at 1080p60 and
+  720p30: soft and noisy, worse with zoom). The status shows the size in use as `preview.capture`.
 - Video bitrate (since 1.7.0): "Automatic" uses the quality's own (2.5 / 4.5 / 6 Mbps), or pick
   2.5 … 20 Mbps. It applies to stream and recording alike (one encoder) and can be changed while
   they run. Fast pans, 60 fps and a noisy picture in dim light need more; a stream needs an upload
@@ -142,8 +148,9 @@ Debug builds use the application id `de.camleon.app.debug` and install side by s
 
 - Developer card on the web page: open `http://<phone-ip>:8080/?dev` (protocol tools, raw BLE frames,
   protocol log).
-- Developer endpoints (`/api/ble/send|op|crcinit|log`, `/api/webrtc/stats`, `/api/video/orient`) answer
-  404 in release builds.
+- Developer endpoints (`/api/ble/send|op|crcinit|log`, `/api/webrtc/stats`, `/api/video/orient`,
+  `/api/video/capture?w=&h=` to force a capture size, `/api/video/feed?stall=true|kick=true|auto=`
+  to test the encoder feed watchdog) answer 404 in release builds.
 
 ## REST API (all builds, no authentication — LAN only)
 
@@ -205,6 +212,11 @@ The pad and preview logic is shared with the main page (`web/control.js`).
   `shutdown` (`unknown` if not reported). From `severe` on the phone throttles hard.
 - `storageFreeBytes`: free shared storage where `Movies/CamLeon` lives;
   `recordMinutesLeft`: free space at the configured quality (video + audio bitrate).
+
+`preview.encoderFeed` (since 1.7.1) reports the path from the camera to the stream/recording encoder
+and the phone's own preview: `active` (something is being fed), `alive` (frames are arriving) and
+`kicks`. That path can stall while the browser preview keeps running; the app notices within about a
+second and restarts it by itself, counting each time in `kicks`.
 
 The `gimbal` block has `battery` (percent, opcode `0x67`) and, since 1.1.0, `powered`
 (USB power connected to the gimbal, opcode `0x66`; null until the first report). The gimbal reports

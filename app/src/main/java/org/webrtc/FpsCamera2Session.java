@@ -14,8 +14,9 @@ package org.webrtc;
  * CamLeon: copy of libwebrtc's Camera2Session (stream-webrtc-android 1.3.10) with one change in
  * findCaptureFormat(): libwebrtc's range penalty prefers a low minimum over the requested maximum,
  * so a 60 fps request on e.g. a moto g51 (ranges [10,30] .. [30,30], [60,60]) silently ran at
- * [10,30]. A range whose maximum equals the request now wins (lowest minimum among those, which
- * keeps 30 fps at [10,30] as before); libwebrtc's choice is the fallback. Used via FpsCamera2Capturer.
+ * [10,30]. A range whose maximum equals the request now wins, the narrowest among those ([60,60]
+ * rather than [15,60], [30,30] rather than [10,30]): a fixed frame rate instead of one that drops in
+ * dim light; libwebrtc's choice is the fallback. Used via FpsCamera2Capturer.
  */
 
 import android.content.Context;
@@ -404,7 +405,10 @@ class FpsCamera2Session implements CameraSession {
 
     CaptureFormat.FramerateRange bestFpsRange = null;
     for (CaptureFormat.FramerateRange r : framerateRanges) {
-      if (r.max == framerate * 1000 && (bestFpsRange == null || r.min < bestFpsRange.min)) {
+      // CamLeon: among the ranges ending at the request take the narrowest ([60,60], [30,30]), so the
+      // frame rate asked for is the one delivered: with [15,60] a Pixel 9 ran at 30 fps in dim light,
+      // at the same exposure time. A camera that only has wide ranges keeps the one it has.
+      if (r.max == framerate * 1000 && (bestFpsRange == null || r.min > bestFpsRange.min)) {
         bestFpsRange = r;
       }
     }

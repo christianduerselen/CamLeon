@@ -88,7 +88,7 @@ object CaptureSession {
         _settings.value = loaded.copy(cameraId = camId, quality = coerceQuality(loaded.quality), zoom = camera.setZoom(loaded.zoom))
             .also { CaptureSettings.save(appContext, it) }
         camera.setPreviewLimits(_settings.value.previewQuality.height, _settings.value.previewQuality.bitrateBps)
-        media = MediaPipeline(appContext, WebRtcVideoSource(camera)).also { it.updateSettings(_settings.value) }
+        media = MediaPipeline(appContext, WebRtcVideoSource(camera)) { camera.framesCaptured }.also { it.updateSettings(_settings.value) }
         recordings = Recordings(appContext) { media.currentRecordPath() }
         ble = ChameleonBleClient(appContext).also { it.onFrame = ::onGimbalFrame }
         link = GimbalLink(appContext, ble)
@@ -632,6 +632,7 @@ object CaptureSession {
                 put("camera", camera.currentCameraId() ?: ""); put("zoom", camera.zoom.toDouble())
                 camera.currentCamera()?.let { put("minZoom", Math.round(it.minZoom * 10) / 10.0); put("maxZoom", Math.round(it.maxZoom * 10) / 10.0) }   // 0.6, not 0.6000000238
                 put("supportedQualities", org.json.JSONArray().apply { supportedQualities().forEach { q -> put(JSONObject().put("id", q.name).put("label", q.label).put("bitrateKbps", q.bitrateBps / 1000)) } });
+                put("encoderFeed", JSONObject().put("active", media.feedActive).put("alive", media.feedAlive).put("kicks", media.feedKicks))   // camera → stream/recording encoder and the phone's own preview
                 put("bitrates", org.json.JSONArray(CaptureSettings.BITRATE_STEPS_KBPS))   // offered video bitrates (kbit/s); settings.bitrateKbps 0 = automatic = the quality's bitrateKbps
                 put("previewQualities", org.json.JSONArray().apply { CaptureSettings.PreviewQuality.entries.forEach { q -> put(JSONObject().put("id", q.name).put("label", q.label)) } }); camera.lastError?.let { put("error", it) } })
             put("settings", s.toJson())

@@ -35,6 +35,8 @@ class MediaPipeline(
     private val context: Context,
     /** External camera feed (WebRTC fan-out). Null = RootEncoder opens the camera itself. */
     private val videoSource: VideoSource? = null,
+    /** Number of frames the camera has delivered so far (for the encoder feed watchdog). */
+    private val cameraFrames: () -> Long = { 0L },
 ) {
     sealed interface StreamState {
         data object Off : StreamState
@@ -329,6 +331,65 @@ class MediaPipeline(
         return applied.joinToString(" ")
     }
 
+    // ---- encoder feed watchdog ----------------------------------------------------------------
+
+    /**
+     * RootEncoder's GL thread (local preview + encoder input) redraws only when its input SurfaceTexture
+     * reports a new frame, and that report comes once per CONSUMED frame: if one report goes by without
+     * the frame being taken, every later camera frame merely replaces the pending one and no report ever
+     * comes again — the phone's preview freezes, stream and recording carry no video, while the browser
+     * preview (a separate path) keeps running. Seen twice on a Pixel 9 (trigger unknown). So watch the
+     * timestamp of the frame consumed last twice a second and, when the camera delivers but nothing was
+     * consumed for two checks, hand the pending frame to RootEncoder ourselves ([kickFeed]): the freeze
+     * then lasts about a second instead of until the app is restarted.
+     */
+    /** False while neither preview, stream nor recording runs (nothing to feed). */
+    @Volatile var feedActive = false; private set
+    @Volatile var feedAlive = true; private set
+    @Volatile var feedKicks = 0; private set
+    @Volatile var feedAutoKick = true
+    private var feedTs = 0L; private var feedFrames = 0L; private var feedStale = 0
+    private val feedHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val feedCheck = object : Runnable {
+        override fun run() { runCatching { checkFeed() }; feedHandler.postDelayed(this, FEED_CHECK_MS) }
+    }
+    init { feedHandler.postDelayed(feedCheck, FEED_CHECK_MS) }
+
+    private fun checkFeed() {
+        val g = rtmp?.getGlInterface() ?: return
+        val src = videoSource
+        feedActive = g.isRunning && src != null && src.isRunning()
+        if (!feedActive) { feedStale = 0; feedAlive = true; return }
+        val ts = g.surfaceTexture.timestamp
+        val frames = cameraFrames()
+        feedStale = if (ts != feedTs || frames == feedFrames) 0 else feedStale + 1   // camera silent = nothing to consume
+        feedTs = ts; feedFrames = frames
+        feedAlive = feedStale < 2
+        if (!feedAlive && feedAutoKick) kickFeed()
+    }
+
+    /** Re-trigger RootEncoder's frame callback: it takes the pending frame, and reports flow again. */
+    fun kickFeed(): Boolean = runCatching {
+        val g = rtmp?.getGlInterface() ?: return false
+        feedKicks++
+        Log.w(TAG, "encoder feed stalled → re-triggering the frame callback (#$feedKicks)")
+        g.onFrameAvailable(g.surfaceTexture)
+        feedStale = 0
+        true
+    }.getOrDefault(false)
+
+    /**
+     * Debug builds: produce the stall on purpose — let frames arrive unreported for a moment, so one stays
+     * pending and unconsumed once RootEncoder listens again. For testing the watchdog.
+     */
+    fun debugStallFeed(): Boolean = runCatching {
+        val g = rtmp?.getGlInterface() ?: return false
+        val st = g.surfaceTexture
+        st.setOnFrameAvailableListener(null)
+        feedHandler.postDelayed({ runCatching { st.setOnFrameAvailableListener(g) } }, 300)
+        true
+    }.getOrDefault(false)
+
     // ---- snapshot ----------------------------------------------------------------------------
 
     /** Current camera frame as JPEG (for marking the court without a live video path). Null if unavailable. */
@@ -352,6 +413,7 @@ class MediaPipeline(
     // ---- lifecycle ---------------------------------------------------------------------------
 
     fun release() {
+        feedHandler.removeCallbacks(feedCheck)
         rtmp?.let {
             if (it.isRecording) it.stopRecord()
             if (it.isStreaming) it.stopStream()
@@ -369,5 +431,5 @@ class MediaPipeline(
             super.setVideoFormat(videoFormat, isOnlyVideo || videoOnly)
     }
 
-    private companion object { const val TAG = "MediaPipeline"; const val RECORD_FOLDER = "CamLeon" }
+    private companion object { const val TAG = "MediaPipeline"; const val RECORD_FOLDER = "CamLeon"; const val FEED_CHECK_MS = 500L }
 }
