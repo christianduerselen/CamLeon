@@ -14,11 +14,16 @@ streaming and local recording, plus a browser control page with live preview in 
 - Camera: the rear camera is selectable when the phone exposes several to apps (labelled by field of
   view and megapixels), and a zoom crops the sensor image before scaling — live, for stream, recording
   and preview alike, lossless up to about 2× at 1080p. The gimbal tracks with its own camera.
-  Focus (since 1.8.1): from 1× on the camera focuses continuously by itself; below 1×, on the wide
+  Focus: on automatic the camera focuses continuously by itself from 1× on; below 1×, on the wide
   lens, CamLeon sets a fixed far focus (sharp from well under a metre to infinity), because the wide
   lens's auto-focus is not dependable everywhere — on a Pixel 9 it could stay at its close-up limit
-  after the switch from the main lens and leave the picture blurred. The status shows the mode as
-  `preview.focus` ("auto" or "fixed … dpt").
+  after the switch from the main lens and leave the picture blurred (since 1.8.1). Since 1.9.0 the
+  focus can also be held by hand from the remote view: a near–far slider, or a tap on a spot in the
+  picture whose distance then becomes the slider value. The status shows the mode as `preview.focus`
+  ("auto", "fixed … dpt", "manual … dpt").
+- Audio (since 1.9.0): stream and recording always carry an audio track; "audio off" silences the
+  microphone. So audio can be switched at any time, also while streaming or recording. The
+  microphone stays open while audio is off (Android shows its microphone indicator).
 - Streaming/recording: RootEncoder (H.264/AAC), one encoder shared by stream and recording. Since
   1.8.0 every frame keeps the camera's capture time on its way through the encoder, so stream and
   file have the camera's frame spacing (before, the time a frame left the encoder was used, which
@@ -169,7 +174,8 @@ POST /api/tracking?on=true|false
 POST /api/streaming?on=true|false
 POST /api/recording?on=true|false
 GET  /api/status
-POST /api/settings?quality=P1080&bitrate=8000&audio=true&previewQuality=P540&url=rtmp://...&sport=BASKETBALL&variant=full_high&youth=false&yawRange=120&acceleration=800&screenMode=ON&keepInBackground=false&camera=<id>&zoom=1.5&keepTilt=true&speed=50
+POST /api/settings?quality=P1080&bitrate=8000&audio=true&previewQuality=P540&url=rtmp://...&sport=BASKETBALL&variant=full_high&youth=false&yawRange=120&acceleration=800&screenMode=ON&keepInBackground=false&camera=<id>&zoom=1.5&keepTilt=true&speed=50&focus=auto|manual&focusDiopters=0.5
+POST /api/focus?mode=auto | ?mode=manual&d=<dioptres> | ?x=0..1&y=0..1   (focus, see below)
 POST /api/gimbal/move?yaw=-100..100&pitch=-100..100      POST /api/gimbal/stop
 POST /api/gimbal/home?axis=yaw|pitch                     POST /api/gimbal/home/cancel
 GET  /api/snapshot.jpg                                    (current camera frame at capture resolution)
@@ -179,6 +185,14 @@ POST /api/recordings/delete?name=…
 
 `bitrate` is the video bitrate in kbit/s (500–30000; `0` = automatic, the quality's own). The status
 reports it as `settings.bitrateKbps` (as set) and `settings.videoBitrateKbps` (what the encoder gets).
+
+Focus (since 1.9.0): `mode=auto` lets the camera focus by itself; `mode=manual&d=` holds the lens at a
+distance given in dioptres (1 / metres: `0` = infinity, `0.5` = 2 m, `2` = 50 cm); `x`/`y` name a spot in
+the picture (from the top left, 0..1): the camera focuses there once and the distance it finds becomes
+the manual value. The mode is saved. The status has `settings.focusMode` / `settings.focusDiopters`,
+`preview.focus`, `preview.focusDiopters` (where the lens stands now), `preview.focusNearestDiopters`
+(the lens's close-up limit) and `preview.focusPoint` (`state`: `focusing`, `failed` or empty).
+`audio=true|false` works at any time; `false` silences the microphone, the audio track stays.
 
 ### Recordings
 
@@ -198,9 +212,13 @@ lists the files in `Movies/CamLeon` and lets you play them in the browser, downl
 
 `http://<phone-ip>:8080/remote` (button "Remote" in the live preview card): the live picture fills the
 screen and the controls float on top, half-transparent — for correcting the camera during a game from a
-phone or tablet. Top strip: back link, the three switches (Tracking / Stream / REC; stopping the stream
-or the recording asks for confirmation), gimbal and phone battery. Bottom: pad (hold to move,
-arrow keys on a PC) and speed. The page keeps the screen awake while it is visible.
+phone or tablet. Top strip: back link, the switches Tracking / Stream / REC / Audio (stopping the stream
+or the recording and switching the audio off ask for confirmation), gimbal and phone battery. Bottom
+right: pad (hold to move, arrow keys on a PC). Bottom left, since 1.9.0: focus (Auto on/off, a near–far
+slider that shows where auto-focus stands and switches Auto off when moved, and a tap button — tap it,
+then a spot in the picture, and that spot's distance becomes the slider value), zoom (slider and − / +
+in steps of 0.1, live also while streaming or recording) and the pad speed. The page keeps the screen
+awake while it is visible.
 Android/desktop have a fullscreen button; iOS Safari has no page fullscreen — add the page to the home
 screen instead (Share → "Add to Home Screen"), it then runs without browser bars.
 The pad and preview logic is shared with the main page (`web/control.js`).

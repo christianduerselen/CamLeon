@@ -85,6 +85,9 @@ object CaptureSession {
         // Same for the camera id (another phone has other ids) and the zoom (clamped to the camera's range).
         val loaded = CaptureSettings.load(appContext)
         val camId = camera.selectCamera(loaded.cameraId)
+        camera.setManualFocus(loaded.focusDiopters.takeIf { loaded.focusMode == CaptureSettings.FocusMode.MANUAL })
+        // A focus point is a way to set the manual focus: the distance found there becomes the manual value.
+        camera.onFocusPoint = { found, diopters -> if (found && diopters >= 0f) scope.launch { setFocus("manual", diopters) } }
         _settings.value = loaded.copy(cameraId = camId, quality = coerceQuality(loaded.quality), zoom = camera.setZoom(loaded.zoom))
             .also { CaptureSettings.save(appContext, it) }
         camera.setPreviewLimits(_settings.value.previewQuality.height, _settings.value.previewQuality.bitrateBps)
@@ -163,7 +166,8 @@ object CaptureSession {
      *  - streaming (RTMP URL) while streaming,
      *  - recording (nothing of its own) while recording,
      *  The three auto-start switches only matter at the next app start → never locked.
-     *  - video     (camera, quality, audio) while streaming OR recording — the encoder cannot be re-prepared mid-run.
+     *  - video     (camera, quality) while streaming OR recording — the encoder cannot be re-prepared mid-run.
+     *    Audio is not locked: "off" silences the microphone, the audio track is always there.
      *  The browser preview quality, the zoom and the video bitrate are never locked: the preview only changes
      *  the per-viewer WebRTC encoders, the zoom is a crop inside the camera and keeps the capture format, and
      *  the running encoder takes a new bitrate live.
@@ -188,7 +192,6 @@ object CaptureSession {
             cameraId = camId,
             zoom = camera.setZoom(new0.zoom),
             quality = if (lk.video) old.quality else coerceQuality(new0.quality),
-            audioEnabled = if (lk.video) old.audioEnabled else new0.audioEnabled,
             rtmpUrl = if (lk.streaming) old.rtmpUrl else new0.rtmpUrl,
             tracking = if (lk.tracking) old.tracking.copy(keepTilt = new0.tracking.keepTilt) else new0.tracking,   // keepTilt is never locked
         )
@@ -197,10 +200,22 @@ object CaptureSession {
         CaptureSettings.save(appContext, new)
         media.updateSettings(new)
         camera.setPreviewLimits(new.previewQuality.height, new.previewQuality.bitrateBps)   // live, no lock: independent of the encoder
+        if (new.focusMode != old.focusMode || new.focusDiopters != old.focusDiopters)   // live, never locked
+            camera.setManualFocus(new.focusDiopters.takeIf { new.focusMode == CaptureSettings.FocusMode.MANUAL })
         if (modeChanged && gimbalReady()) ble.sendRaw(GimbalCommands.chooseMode(modeId()), "chooseMode(${modeId()})")
         // Tracking parameters are locked while the SDK runs (see trackingParamsLocked); they take effect at the next tracking start.
     }
     fun updateSettings(params: Map<String, String?>) = updateSettings(_settings.value.applyParams(params))
+
+    /**
+     * Focus mode chosen in the remote view / over the API: "auto", or "manual" at [diopters]. Saved and
+     * applied at once; choosing a mode also ends a held focus point, even when the mode itself is unchanged.
+     */
+    fun setFocus(mode: String, diopters: Float?) {
+        updateSettings(mapOf("focus" to mode, "focusDiopters" to diopters?.toString()))
+        val s = _settings.value
+        camera.setManualFocus(s.focusDiopters.takeIf { s.focusMode == CaptureSettings.FocusMode.MANUAL })
+    }
 
     // ---- the three switches --------------------------------------------------------------------
 
@@ -226,7 +241,7 @@ object CaptureSession {
 
     /** Phone health block (also shown in the app's status card): battery, power, thermal, storage. */
     fun phoneStatus(): JSONObject = _settings.value.let { s ->
-        de.camleon.common.PhoneStatus.toJson(appContext, s.videoBitrateBps.toLong() + if (s.audioEnabled) AUDIO_BITRATE_BPS else 0L)
+        de.camleon.common.PhoneStatus.toJson(appContext, s.videoBitrateBps.toLong() + AUDIO_BITRATE_BPS)   // the audio track is always there, silent while audio is off
     }
 
     fun setStreaming(on: Boolean): Boolean = if (on) media.startStreaming(_settings.value) else { media.stopStreaming(); true }
@@ -609,6 +624,7 @@ object CaptureSession {
                 (st as? MediaPipeline.StreamState.Error)?.let { put("error", it.message) }
             })
             put("recording", JSONObject().apply { put("on", media.isRecording()); media.recordFile.value?.let { put("file", it) } })
+            put("audio", JSONObject().apply { put("enabled", s.audioEnabled) })   // off = microphone silenced; the audio track stays
             put("tracking", JSONObject().apply {
                 put("on", _tracking.value); put("gimbalActive", gimbalTrackingActive); put("gimbalConnected", gimbalReady()); trackingNote?.let { put("note", it) }
                 gimbalAck?.let { put("ack", JSONObject().put("mode", it.first).put("capture", it.second).put("track", it.third)) }
@@ -629,7 +645,8 @@ object CaptureSession {
             put("preview", JSONObject().apply { put("cameraStarted", camera.started); put("cameraLost", camera.lost); put("viewers", camera.viewerCount())
                 put("capture", "${camera.width}x${camera.height}@${camera.effectiveFps()}"); put("requestedFps", camera.fps); put("cameraMaxFps", camera.maxFpsFor(camera.width, camera.height));
                 put("cameras", org.json.JSONArray().apply { camera.backCameras().forEach { c -> put(JSONObject().put("id", c.id).put("label", c.label).put("fov", c.fovDeg).put("mp", c.megapixels)) } })
-                put("camera", camera.currentCameraId() ?: ""); put("zoom", camera.zoom.toDouble()); put("focus", camera.focusMode())
+                put("camera", camera.currentCameraId() ?: ""); put("zoom", camera.zoom.toDouble()); put("focus", camera.focusMode()); put("focusPoint", camera.focusPoint())
+                camera.lensFocus().let { (now, nearest) -> put("focusDiopters", now?.let { Math.round(it * 100) / 100.0 } ?: JSONObject.NULL); put("focusNearestDiopters", nearest?.let { Math.round(it * 100) / 100.0 } ?: JSONObject.NULL) }
                 camera.currentCamera()?.let { put("minZoom", Math.round(it.minZoom * 10) / 10.0); put("maxZoom", Math.round(it.maxZoom * 10) / 10.0) }   // 0.6, not 0.6000000238
                 put("supportedQualities", org.json.JSONArray().apply { supportedQualities().forEach { q -> put(JSONObject().put("id", q.name).put("label", q.label).put("bitrateKbps", q.bitrateBps / 1000)) } });
                 put("encoderFeed", JSONObject().put("active", media.feedActive).put("alive", media.feedAlive).put("kicks", media.feedKicks))   // camera → stream/recording encoder and the phone's own preview

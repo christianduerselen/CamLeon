@@ -92,6 +92,43 @@ class WebRtcCamera(private val context: Context) {
     /** How the camera focuses right now: "auto", or "fixed … dpt" on a wide lens (zoom below 1); "" before the start. */
     fun focusMode(): String = if (started) FpsCamera2Capturer.activeFocus() else ""
 
+    /**
+     * Focus once on a point of the picture ([x] from the left, [y] from the top, 0..1) and hold that
+     * distance; false while the camera is not running. The result shows up in [focusPoint].
+     */
+    fun focusAt(x: Float, y: Float): Boolean { if (!started) return false; FpsCamera2Capturer.focusAt(x, y); return true }
+
+    /**
+     * Manual focus at [diopters] (1 / metres, 0 = infinity), or null for automatic: continuous auto-focus,
+     * a fixed far focus on a wide lens. Applies live and at every camera start; ends a held focus point.
+     */
+    fun setManualFocus(diopters: Float?) {
+        manualFocus = diopters
+        if (started) FpsCamera2Capturer.setManualFocus(diopters ?: -1f)   // statics only once the native library is loaded
+    }
+    @Volatile private var manualFocus: Float? = null
+    /** How a focus-point run ended: found, and the lens position in dioptres. Called on the camera thread. */
+    @Volatile var onFocusPoint: ((Boolean, Float) -> Unit)? = null
+
+    /** Lens position now and the nearest focus of the lens in use, in dioptres (null = unknown), for the status. */
+    fun lensFocus(): Pair<Float?, Float?> {
+        if (!started) return null to null
+        val f = FpsCamera2Capturer.lensFocus()
+        return f[0].takeIf { it >= 0f } to f[1].takeIf { it > 0f }
+    }
+
+    /** Drop the focus point: back to manual focus or automatic. */
+    fun focusDefault(): Boolean { if (!started) return false; FpsCamera2Capturer.focusDefault(); return true }
+
+    /** Focus point for the status: state "" (none), "focusing", "locked", "failed"; x/y only while a point is set. */
+    fun focusPoint(): org.json.JSONObject = org.json.JSONObject().apply {
+        if (!started) { put("state", ""); return@apply }
+        val p = FpsCamera2Capturer.focusPoint()
+        put("state", FpsCamera2Capturer.focusPointState())
+        if (p[0] >= 0f) { put("x", Math.round(p[0] * 1000) / 1000.0); put("y", Math.round(p[1] * 1000) / 1000.0) }
+        if (p[2] > 0f) put("distanceM", Math.round(100.0 / p[2]) / 100.0) else if (p[2] == 0f) put("distanceM", "infinity")
+    }
+
     /** Debug builds (/api/video/capture): force a capture size to see which sensor mode a camera picks; 0x0 = automatic. */
     @Synchronized
     fun setCaptureOverride(w: Int, h: Int): String {
@@ -261,6 +298,8 @@ class WebRtcCamera(private val context: Context) {
             // Own capturer: libwebrtc's range choice turns a 60 fps request into [10,30] on some phones.
             val cap: CameraVideoCapturer = FpsCamera2Capturer(context, name, cameraEvents)
             FpsCamera2Capturer.setZoom(zoom)   // native library is loaded now; the session applies it on configure
+            FpsCamera2Capturer.setManualFocus(manualFocus ?: -1f)
+            FpsCamera2Capturer.setFocusPointListener { found, diopters -> onFocusPoint?.invoke(found, diopters) }
             val h = SurfaceTextureHelper.create("CamCapture", eglBase.eglBaseContext)
             val src = factory.createVideoSource(cap.isScreencast)
             cap.initialize(h, context, LandscapeLock(src.capturerObserver) { previewMaxHeight }.also { landscapeLock = it })

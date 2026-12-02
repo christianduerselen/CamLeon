@@ -425,7 +425,7 @@ async function refresh() {
     lk('lkVideo', LK.video, LK.streaming && LK.recording ? t('streaming') + ' / ' + t('recording') : LK.streaming ? t('streaming') : t('recording'));
     ['tSport', 'tVariant', 'tAge', 'yawRange', 'accel'].forEach(id => $(id).disabled = !!LK.tracking);
     $('url').disabled = !!LK.streaming;   // the auto-start boxes only matter at the next app start → never locked
-    ['quality', 'audio'].forEach(id => $(id).disabled = !!LK.video);
+    $('quality').disabled = !!LK.video;   // audio is not locked: off silences the microphone at any time
     $('camera').disabled = !!LK.video || cams.length < 2;
     if (focused() !== 'yawRange') { $('yawRange').value = cfg.tracking.yawRange; $('yawRangeV').textContent = cfg.tracking.yawRange; }
     if (focused() !== 'accel') { $('accel').value = cfg.tracking.acceleration; $('accelV').textContent = cfg.tracking.acceleration; }

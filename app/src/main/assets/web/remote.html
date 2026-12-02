@@ -56,15 +56,30 @@
   #left { left:calc(12px + env(safe-area-inset-left)); bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:8px; align-items:flex-start; }
   button.sm { border:0; border-radius:10px; background:var(--glass); color:#fff; font:inherit; font-size:13px; font-weight:600; padding:9px 12px; cursor:pointer; touch-action:manipulation; }
   button.sm:disabled { opacity:.35; } button.sm.stop { background:rgba(255,92,92,.85); }
-  #spdbox { background:var(--glass); border-radius:12px; padding:8px 12px; font-size:13px; color:var(--fg); display:flex; align-items:center; gap:8px; }
-  #spd { width:140px; accent-color:var(--acc); }
+  #spdbox, #zoombox { background:var(--glass); border-radius:12px; padding:8px 12px; font-size:13px; color:var(--fg); display:flex; align-items:center; gap:8px; }
+  #spd, #zoom { width:140px; accent-color:var(--acc); }
+  #zoombox button { border:0; border-radius:8px; background:rgba(255,255,255,.16); color:#fff; font:inherit; font-size:18px; font-weight:700;
+                    width:34px; height:30px; padding:0; line-height:1; cursor:pointer; touch-action:manipulation; }
+  #zoomV { display:inline-block; min-width:2.2em; text-align:right; }
+  /* focus row: Auto (toggle) | near-far slider | tap a spot. A ring marks the tapped spot. */
+  #focusbox { background:var(--glass); border-radius:12px; padding:8px 12px; font-size:13px; color:var(--fg);
+              display:flex; align-items:center; gap:8px; flex-wrap:wrap; max-width:min(92vw, 520px); }
+  #focusbox button { background:rgba(255,255,255,.16); padding:7px 10px; }
+  #focusbox button.on { background:var(--glassOn); }
+  #focusbox .mut { color:var(--mut); }
+  #fdist { width:150px; accent-color:var(--acc); }
+  #fdistV { display:inline-block; min-width:3.4em; text-align:right; }
+  #fpInfo { background:var(--glass); border-radius:10px; padding:6px 10px; font-size:12px; display:none; }
+  #fpMark { width:44px; height:44px; margin:-22px 0 0 -22px; border:2px solid #ffd54a; border-radius:50%;
+            box-shadow:0 0 0 1px rgba(0,0,0,.6); pointer-events:none; display:none; }
+  body.picking #pv { cursor:crosshair; }
   /* centre message / start button (autoplay blocked, no media path) */
   #mid { left:50%; top:50%; transform:translate(-50%,-50%); text-align:center; max-width:min(90vw, 420px); display:none; }
   #mid .msg { background:rgba(0,0,0,.6); border-radius:12px; padding:12px 16px; font-size:14px; }
   #mid .msg b { color:var(--err); }
   #pvstart { margin-top:10px; background:var(--acc); font-size:15px; padding:12px 20px; }
   /* small screens: a bit smaller pad */
-  @media (max-width:420px), (max-height:420px) { .pad { grid-template-columns:repeat(3,54px); grid-template-rows:repeat(3,54px); } .pad button { font-size:22px; } #spd { width:100px; } }
+  @media (max-width:420px), (max-height:420px) { .pad { grid-template-columns:repeat(3,54px); grid-template-rows:repeat(3,54px); } .pad button { font-size:22px; } #spd, #zoom, #fdist { width:100px; } }
 </style>
 </head>
 <body>
@@ -75,6 +90,7 @@
   <button class="pill sw" id="swTrack" onclick="sw('tracking')">…</button>
   <button class="pill sw" id="swStream" onclick="sw('streaming')">…</button>
   <button class="pill sw" id="swRec" onclick="sw('recording')">…</button>
+  <button class="pill sw" id="swAudio" onclick="swAudio()">…</button>
   <span class="pill" id="pGimbal"></span>
   <span class="pill" id="pPhone"></span>
   <span class="pill off" id="pPv"></span>
@@ -86,7 +102,25 @@
   <button class="sm" id="pvstart" onclick="preview.start()" data-i18n="startPreview">Start preview</button>
 </div>
 
+<div id="fpMark" class="ov"></div>
+
 <div id="left" class="ov">
+  <!-- Focus in one row: Auto on/off | slider near-far (shows where auto-focus stands; moving it switches Auto off)
+       | tap button: tap a spot in the picture, the camera focuses there once and that distance becomes the slider value -->
+  <div id="fpInfo"></div>
+  <div id="focusbox">
+    <span data-i18n="focusLbl">Focus</span>
+    <button class="sm" id="fmAuto" onclick="focusAutoToggle()" data-i18n="focusAuto">Auto</button>
+    <span class="mut" data-i18n="focusNear">near</span>
+    <input type="range" id="fdist" min="0" max="100" step="1" oninput="focusDrag()" onchange="focusSave()">
+    <span class="mut" data-i18n="focusFar">far</span> <b id="fdistV"></b>
+    <button class="sm" id="fmPoint" onclick="setPicking(!fpPicking)"><span aria-hidden="true">&#8853;</span> <span data-i18n="focusTap">Tap</span></button>
+  </div>
+  <!-- Zoom: live, also while streaming or recording; below 1x the wide lens takes over -->
+  <div id="zoombox" style="display:none"><span data-i18n="zoom">Zoom</span> <b id="zoomV">1.0</b>&times;
+    <button onclick="zoomStep(-1)" aria-label="-">&minus;</button>
+    <input type="range" id="zoom" min="1" max="2" step="0.1" oninput="zoomShow(); zoomLive()" onchange="zoomSave()">
+    <button onclick="zoomStep(1)" aria-label="+">+</button></div>
   <div id="spdbox"><span data-i18n="speed">Speed</span> <b id="spdV">50</b>
     <input type="range" id="spd" min="10" max="100" value="50" oninput="spdV.textContent=this.value" onchange="saveSpeed()"></div>
 </div>
@@ -111,6 +145,16 @@ CamLeonI18N.apply(document);
 // pad speed: one persisted setting on the phone, shared with the app and the control page
 function saveSpeed() { post('/api/settings?speed=' + $('spd').value).then(refresh); }
 
+// zoom: applied while dragging (debounced), saved on release; - / + move by one step of 0.1
+let zoomTimer = null;
+function zoomShow() { $('zoomV').textContent = Number($('zoom').value).toFixed(1); }
+function zoomLive() { clearTimeout(zoomTimer); zoomTimer = setTimeout(() => { zoomTimer = null; post('/api/settings?zoom=' + $('zoom').value); }, 150); }
+function zoomSave() { clearTimeout(zoomTimer); zoomTimer = null; post('/api/settings?zoom=' + $('zoom').value).then(refresh); }
+function zoomStep(dir) {
+  const z = $('zoom'), v = Math.round((Number(z.value) + dir * 0.1) * 10) / 10;
+  z.value = Math.min(Number(z.max), Math.max(Number(z.min), v)); zoomShow(); zoomSave();
+}
+
 // ---- the three switches + status strip -------------------------------------------------------
 let state = { tracking: false, streaming: false, recording: false };
 function pill(el, text, cls, show = true) { el.textContent = text; el.className = el.classList.contains('sw') ? 'pill sw ' + (cls || '') : 'pill ' + (cls || ''); el.style.display = show ? '' : 'none'; }
@@ -122,6 +166,13 @@ async function sw(what) {
   if (!on && what === 'streaming' && !confirm(t('confirmStreamOff'))) return;
   await post(`/api/${what}?on=${on}`);
   refresh();
+}
+// Audio: works at any time, also while stream/recording run. Off = the microphone is silenced; the audio track stays.
+let audioOn = true;
+// Switching it off by accident on this overlay would silence a whole game unnoticed → ask, like for stream and recording.
+function swAudio() {
+  if (audioOn && !confirm(t('confirmAudioOff'))) return;
+  post('/api/settings?audio=' + !audioOn).then(refresh);
 }
 async function refresh() {
   try {
@@ -144,14 +195,91 @@ async function refresh() {
     else pill($('swStream'), t('stream') + ' · ' + (hasUrl ? t('off') : t('noUrl')), 'off');
     $('swStream').disabled = !hasUrl && !st.on;
     pill($('swRec'), rec.on ? '● ' + t('rec') : t('rec') + ' · ' + t('off'), rec.on ? 'rec' : 'off');
+    audioOn = cfg.audioEnabled !== false;
+    pill($('swAudio'), audioOn ? t('audio') : t('audio') + ' · ' + t('off'), audioOn ? 'on' : 'off');
     // status pills
     pill($('pGimbal'), t('gimbal') + ' ' + (g.battery != null ? g.battery + '%' : '…') + (g.powered ? ' ⚡' : ''), '', ready);
     const th = ph.thermal || 'none', hot = ['severe', 'critical', 'emergency', 'shutdown'].includes(th);
     pill($('pPhone'), t('phone') + ' ' + (ph.battery != null ? ph.battery + '%' : '…') + (ph.powered ? ' ⚡' : '') + (hot ? ' · ' + t('hot') : ''), hot ? 'warn' : '', ph.battery != null);
     document.querySelectorAll('.pad button').forEach(b => b.disabled = !!g.homing || !ready);   // homing: started on the main page
     if (!pad.moving) pad.show(g.manualYaw || 0, g.manualPitch || 0);
+    renderFocus(s.preview || {}, cfg);
+    // zoom range of the camera in use; the slider follows the phone unless it is being moved here
+    const pvw = s.preview || {}, zmin = pvw.minZoom || 1, zmax = pvw.maxZoom || 1, zs = $('zoom');
+    $('zoombox').style.display = zmax > zmin ? '' : 'none'; zs.min = zmin; zs.max = zmax;
+    if (document.activeElement !== zs && !zoomTimer) { zs.value = cfg.zoom || 1; zoomShow(); }
   } catch (e) { /* keep last known */ }
 }
+
+// ---- focus: Auto | slider | tap a spot ----------------------------------------------------------------
+// Auto on: the camera focuses by itself and the slider shows where the lens stands. Moving the slider switches
+// Auto off and holds that distance (manual). The tap button: tap a spot in the picture, the camera focuses
+// there once and the distance it finds becomes the manual value. Distances are dioptres (1 / metres) on the
+// phone; the slider runs from near (left) to far (right) and is finer towards far.
+const F_NEAR = 10;   // dioptres at the near end of the slider = 10 cm
+const dptOf = v => F_NEAR * Math.pow((100 - v) / 100, 2);
+const sliderOf = d => 100 * (1 - Math.sqrt(Math.min(F_NEAR, Math.max(0, d)) / F_NEAR));
+function distText(d) { if (d == null || d < 0) return ''; if (d < 0.02) return '\u221e'; const m = 1 / d; return m >= 1 ? m.toFixed(1) + ' m' : Math.round(m * 100) + ' cm'; }
+let fpPicking = false, fpLast = {}, fCfg = {}, focusTimer = null, fpSpot = null, fpBusy = false, fpDoneAt = 0;
+// The picture inside the full-screen <video> (letterboxed): {left, top, w, h} in viewport pixels.
+function pictureRect() {
+  const v = $('pv'), r = v.getBoundingClientRect();
+  const va = (v.videoWidth && v.videoHeight) ? v.videoWidth / v.videoHeight : 16 / 9, ea = r.width / r.height;
+  const w = ea > va ? r.height * va : r.width, h = ea > va ? r.height : r.width / va;
+  return { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, w, h };
+}
+function setPicking(on) { fpPicking = on; document.body.classList.toggle('picking', on); renderFocus(); }
+function focusAutoToggle() {
+  setPicking(false);
+  if (fCfg.focusMode === 'MANUAL') { post('/api/focus?mode=auto').then(refresh); return; }
+  // Auto off: hold the lens where it stands now, so the picture does not jump
+  const now = fpLast.focusDiopters;
+  post('/api/focus?mode=manual&d=' + Math.min(F_NEAR, now != null && now >= 0 ? now : 0).toFixed(2)).then(refresh);
+}
+const sliderDpt = () => dptOf(+$('fdist').value).toFixed(2);
+function focusDrag() {   // moving the slider = manual focus, applied while dragging
+  $('fdistV').textContent = distText(dptOf(+$('fdist').value)); $('fmAuto').classList.remove('on');
+  clearTimeout(focusTimer); focusTimer = setTimeout(() => { focusTimer = null; post('/api/focus?mode=manual&d=' + sliderDpt()); }, 120);
+}
+function focusSave() { clearTimeout(focusTimer); focusTimer = null; post('/api/focus?mode=manual&d=' + sliderDpt()).then(refresh); }
+$('pv').addEventListener('click', ev => {
+  if (!fpPicking) return;
+  const p = pictureRect(), x = (ev.clientX - p.left) / p.w, y = (ev.clientY - p.top) / p.h;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;   // the black bars
+  fpSpot = { x, y }; fpBusy = true; fpDoneAt = 0;
+  setPicking(false);
+  post('/api/focus?x=' + x.toFixed(3) + '&y=' + y.toFixed(3)).then(refresh);
+});
+function renderFocus(pv, cfg) {
+  pv = pv || fpLast; fpLast = pv; cfg = cfg || fCfg; fCfg = cfg;
+  const fp = pv.focusPoint || {}, mode = pv.focus || '';
+  const auto = cfg.focusMode !== 'MANUAL';
+  const running = fp.state === 'focusing' || fp.state === 'locked';   // "locked" lasts only until the phone has taken the value over
+  if (fpBusy && !running && pv.focusPoint) { fpBusy = false; fpDoneAt = fp.state === 'failed' ? 0 : Date.now(); }   // the run ended
+  $('fmPoint').classList.toggle('on', fpPicking || running);
+  // slider + distance: the lens position in Auto, the held value in manual; left alone while being moved here
+  const fs = $('fdist');
+  if (document.activeElement !== fs && !focusTimer) {
+    $('fmAuto').classList.toggle('on', auto);
+    const d = auto ? pv.focusDiopters : cfg.focusDiopters;
+    if (d != null && d >= 0) { fs.value = Math.round(sliderOf(d)); $('fdistV').textContent = distText(d); }
+  }
+  let txt = '';
+  if (fpPicking) txt = t('focusPickHint');
+  else if (running) txt = t('focusFocusing');
+  else if (fp.state === 'failed') txt = t('focusFailed');
+  else if (auto && mode.startsWith('fixed')) txt = t('focusFixed');
+  $('fpInfo').textContent = txt; $('fpInfo').style.display = txt ? 'block' : 'none';
+  // ring on the tapped spot: yellow while focusing, green for a moment once the value is taken over
+  const m = $('fpMark'), done = Date.now() - fpDoneAt < 1500, shown = fpSpot && (running || fpBusy || done);
+  m.style.display = shown ? 'block' : 'none';
+  if (shown) {
+    const p = pictureRect();
+    m.style.left = (p.left + fpSpot.x * p.w) + 'px'; m.style.top = (p.top + fpSpot.y * p.h) + 'px';
+    m.style.borderColor = done ? '#6fdc8c' : '#ffd54a';
+  }
+}
+window.addEventListener('resize', () => renderFocus());
 
 // ---- gimbal pad + live preview (shared logic in control.js) ---------------------------------
 const pad = CamLeon.pad({ buttons: document.querySelectorAll('.pad button[data-yaw]'), centre: $('padc'), speed: () => +$('spd').value });

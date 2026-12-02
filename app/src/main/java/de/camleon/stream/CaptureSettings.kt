@@ -30,6 +30,10 @@ data class CaptureSettings(
     //     (1.0 = full sensor); the camera is locked with the video group, the zoom applies live
     val cameraId: String = "",
     val zoom: Float = 1f,
+    // --- Focus: AUTO = the camera focuses by itself (continuous auto-focus; a fixed far focus on a wide lens),
+    //     MANUAL = held at [focusDiopters] (1 / metres, 0 = infinity). Applies live, never locked.
+    val focusMode: FocusMode = FocusMode.AUTO,
+    val focusDiopters: Float = 0f,
     // --- Phone display while capturing (24/7 use: the foreground service keeps camera/stream alive
     //     with the screen off, so the display can be dimmed or allowed to time out)
     val screenMode: ScreenMode = ScreenMode.ON,
@@ -41,6 +45,7 @@ data class CaptureSettings(
     //     never locked, saved like every other setting)
     val manualSpeed: Int = 50,
 ) {
+    enum class FocusMode { AUTO, MANUAL }
     enum class ScreenMode(val label: String) {
         ON("keep screen on"),
         DIM("dim: black screen, tap to wake"),
@@ -80,6 +85,8 @@ data class CaptureSettings(
         put("previewQuality", previewQuality.name)
         put("cameraId", cameraId)
         put("zoom", zoom.toDouble())
+        put("focusMode", focusMode.name)
+        put("focusDiopters", Math.round(focusDiopters * 100) / 100.0)
         put("screenMode", screenMode.name)
         put("keepInBackground", keepInBackground)
         put("manualSpeed", manualSpeed)
@@ -98,6 +105,8 @@ data class CaptureSettings(
         previewQuality = p["previewQuality"]?.let { q -> PreviewQuality.entries.firstOrNull { it.name.equals(q, true) } } ?: previewQuality,
         cameraId = p["camera"] ?: p["cameraId"] ?: cameraId,
         zoom = p["zoom"]?.toFloatOrNull() ?: zoom,
+        focusMode = (p["focus"] ?: p["focusMode"])?.let { m -> FocusMode.entries.firstOrNull { it.name.equals(m, true) } } ?: focusMode,
+        focusDiopters = p["focusDiopters"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, FOCUS_MAX_DIOPTERS) ?: focusDiopters,
         screenMode = p["screenMode"]?.let { m -> ScreenMode.entries.firstOrNull { it.name.equals(m, true) } } ?: screenMode,
         keepInBackground = p["keepInBackground"]?.toBooleanStrictOrNull() ?: keepInBackground,
         manualSpeed = (p["speed"] ?: p["manualSpeed"])?.toIntOrNull()?.coerceIn(10, 100) ?: manualSpeed,
@@ -110,6 +119,8 @@ data class CaptureSettings(
 
         /** Video bitrates offered in the app and on the control page (kbit/s); the API takes any value in range. */
         val BITRATE_STEPS_KBPS = listOf(2_500, 4_500, 6_000, 8_000, 10_000, 12_000, 16_000, 20_000)
+        /** Nearest manual focus the settings accept (2 cm); the lens in use limits it further. */
+        const val FOCUS_MAX_DIOPTERS = 50f
         private const val BITRATE_MIN_KBPS = 500
         private const val BITRATE_MAX_KBPS = 30_000
 
@@ -131,6 +142,8 @@ data class CaptureSettings(
             previewQuality = runCatching { PreviewQuality.valueOf(o.optString("previewQuality", PreviewQuality.P540.name)) }.getOrDefault(PreviewQuality.P540),
             cameraId = o.optString("cameraId", ""),
             zoom = o.optDouble("zoom", 1.0).toFloat(),
+            focusMode = runCatching { FocusMode.valueOf(o.optString("focusMode", FocusMode.AUTO.name)) }.getOrDefault(FocusMode.AUTO),
+            focusDiopters = o.optDouble("focusDiopters", 0.0).toFloat().coerceIn(0f, FOCUS_MAX_DIOPTERS),
             screenMode = runCatching { ScreenMode.valueOf(o.optString("screenMode", ScreenMode.ON.name)) }.getOrDefault(ScreenMode.ON),
             keepInBackground = o.optBoolean("keepInBackground", false),
             manualSpeed = o.optInt("manualSpeed", 50).coerceIn(10, 100),

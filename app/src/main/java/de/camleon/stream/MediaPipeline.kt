@@ -10,7 +10,6 @@ import com.pedro.library.base.recording.RecordController
 import com.pedro.library.rtmp.RtmpStream
 import com.pedro.encoder.input.sources.OrientationForced
 import com.pedro.encoder.input.sources.audio.MicrophoneSource
-import com.pedro.encoder.input.sources.audio.NoAudioSource
 import com.pedro.encoder.input.sources.video.VideoSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -159,6 +158,7 @@ class MediaPipeline(
     fun updateSettings(newSettings: CaptureSettings) {
         settings = newSettings
         val s = rtmp ?: return
+        applyAudio(s, newSettings)
         if (anythingRunning(s)) { applyBitrateLive(s, newSettings); return }
         if (sameEncoderConfig(preparedFor, newSettings)) return
         reprepareAroundPreview(s, newSettings)
@@ -180,8 +180,20 @@ class MediaPipeline(
     }
     private var liveBitrateBps = 0   // last bitrate sent to the running encoder; 0 = none since the last prepare
 
+    /**
+     * Audio on/off = microphone let through / silenced. Stream and recording always carry an audio track
+     * (silent while off), so the switch works at any time, also mid-run; a track cannot be added or
+     * removed while they run.
+     */
+    private fun applyAudio(s: RtmpStream, st: CaptureSettings) {
+        val mic = s.audioSource as? MicrophoneSource ?: return
+        if (st.audioEnabled == !mic.isMuted()) return
+        if (st.audioEnabled) mic.unMute() else mic.mute()
+        Log.i(TAG, "microphone ${if (st.audioEnabled) "on" else "silenced"}")
+    }
+
     private fun sameEncoderConfig(a: CaptureSettings?, b: CaptureSettings) =
-        a != null && a.quality == b.quality && a.audioEnabled == b.audioEnabled && a.videoBitrateBps == b.videoBitrateBps
+        a != null && a.quality == b.quality && a.videoBitrateBps == b.videoBitrateBps   // audio is live (microphone silenced), not an encoder matter
 
     private fun reprepareAroundPreview(s: RtmpStream, st: CaptureSettings): Boolean {
         val wasPreviewing = s.isOnPreview
@@ -198,18 +210,14 @@ class MediaPipeline(
 
     /**
      * Must be called with preview/stream/record stopped (RootEncoder requirement).
-     * Audio off: RootEncoder starts microphone + audio encoder on every stream/record start no matter
-     * whether prepareAudio was called (with the last config) — skipping it still recorded sound.
-     * So swap in [NoAudioSource] (microphone not opened) and mark stream and file as video-only.
+     * Audio is always prepared and the microphone always attached; "audio off" silences it ([applyAudio]).
      */
     private fun prepare(s: RtmpStream, st: CaptureSettings): Boolean = try {
         val q = st.quality
         val videoOk = s.prepareVideo(q.width, q.height, st.videoBitrateBps, q.fps)
         liveBitrateBps = 0
-        val audio = st.audioEnabled
-        if (audio != (s.audioSource !is NoAudioSource)) s.changeAudioSource(if (audio) MicrophoneSource() else NoAudioSource())
-        s.getStreamClient().setOnlyVideo(!audio)
-        val audioOk = s.prepareAudio(44_100, true, 128_000)      // also when off: the encoder is prepared on every start
+        val audioOk = s.prepareAudio(44_100, true, 128_000)
+        applyAudio(s, st)
         if (videoOk && audioOk) { preparedFor = st; true }
         else { preparedFor = null; fail("encoder prepare failed (video=$videoOk audio=$audioOk)"); false }
     } catch (t: Throwable) { preparedFor = null; fail("prepare failed: ${t.message}"); false }
@@ -226,6 +234,7 @@ class MediaPipeline(
         _stream.value = StreamState.Connecting
         runCatching { s.getStreamClient().setReTries(1_000_000) }   // effectively: retry until stopped
         s.startStream(st.rtmpUrl.trim())
+        applyAudio(s, st)   // a freshly started microphone must not forget that it is silenced
         fixOrientation(s)
         return true
     }
@@ -270,8 +279,8 @@ class MediaPipeline(
             shown = file.absolutePath
         }
         return try {
-            // Audio off: the file gets a video track only (otherwise the muxer waits for audio that never comes).
-            s.startRecord(file.absolutePath, if (st.audioEnabled) RecordController.RecordTracks.ALL else RecordController.RecordTracks.VIDEO, recordListener)
+            s.startRecord(file.absolutePath, RecordController.RecordTracks.ALL, recordListener)
+            applyAudio(s, st)   // a freshly started microphone must not forget that it is silenced
             fixOrientation(s)
             recordPath = file.absolutePath
             _recordFile.value = shown

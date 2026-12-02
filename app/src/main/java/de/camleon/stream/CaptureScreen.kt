@@ -479,7 +479,8 @@ private fun SettingsPanel(s: CaptureSettings, lk: CaptureSession.Locks, onChange
                     }
                 }
             }
-            ToggleRow(stringResource(R.string.audio), s.audioEnabled, enabled = !lk.video) { onChange(s.copy(audioEnabled = it)) }
+            // not locked: off silences the microphone, also while stream/recording run
+            ToggleRow(stringResource(R.string.audio), s.audioEnabled, enabled = true) { onChange(s.copy(audioEnabled = it)) }
             // Zoom = sensor crop, live, never locked (keeps the capture format)
             val cam = CaptureSession.camera.currentCamera()
             if (cam != null && cam.maxZoom > cam.minZoom) {

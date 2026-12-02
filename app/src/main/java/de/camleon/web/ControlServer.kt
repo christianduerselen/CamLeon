@@ -128,6 +128,16 @@ class ControlServer(private val context: Context, port: Int = DEFAULT_PORT) : Na
                     param("camera")?.toIntOrNull(), param("rotation")?.toIntOrNull(), param("portrait")?.toBooleanStrictOrNull(), param("forced"))))
                 uri == "/api/video/capture" && post -> json(JSONObject().put("applied", CaptureSession.camera.setCaptureOverride(
                     param("w")?.toIntOrNull() ?: 0, param("h")?.toIntOrNull() ?: 0)))
+                uri == "/api/focus" && post -> {
+                    val x = param("x")?.toFloatOrNull(); val y = param("y")?.toFloatOrNull()
+                    val mode = param("mode")
+                    val ok = when {
+                        x != null && y != null -> CaptureSession.camera.focusAt(x, y)          // point: focus there once and hold
+                        mode != null -> { CaptureSession.setFocus(mode, param("d")?.toFloatOrNull()); true }   // auto | manual&d=<dioptres>, saved
+                        else -> CaptureSession.camera.focusDefault()                           // drop the point
+                    }
+                    json(JSONObject().put("ok", ok).put("focus", CaptureSession.camera.focusMode()).put("focusPoint", CaptureSession.camera.focusPoint()))
+                }
                 uri == "/api/video/feed" && post -> {
                     param("auto")?.toBooleanStrictOrNull()?.let { CaptureSession.media.feedAutoKick = it }
                     if (param("stall") == "true") CaptureSession.media.debugStallFeed()
@@ -171,7 +181,9 @@ class ControlServer(private val context: Context, port: Int = DEFAULT_PORT) : Na
 
     private fun servePage(asset: String): Response {
         val html = context.assets.open(asset).bufferedReader().use { it.readText() }
+        // no-cache like the scripts: after an app update a browser must not keep showing the old page.
         return newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", html)
+            .also { it.addHeader("Cache-Control", "no-cache") }
     }
 
     /**

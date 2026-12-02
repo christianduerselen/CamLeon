@@ -228,6 +228,7 @@ class FpsCamera2Session implements CameraSession {
         modifiedFrame.release();
       });
       Logging.d(TAG, "Camera device successfully started.");
+      if (focusX >= 0f) cameraThreadHandler.post(FpsCamera2Session.this::startPointFocus);
       callback.onDone(FpsCamera2Session.this);
     }
 
@@ -331,6 +332,13 @@ class FpsCamera2Session implements CameraSession {
 
   /** How the running session focuses, for the status ("auto", "fixed 0.58 dpt"); "" before the first start. */
   static volatile String activeFocus = "";
+  /** Manual focus in dioptres (1 / metres, 0 = infinity); below 0 = none, the default rule applies. */
+  static volatile float manualFocus = -1f;
+  /** Lens position of the latest frame in dioptres; below 0 = unknown. */
+  static volatile float lensDiopters = -1f;
+  /** Nearest focus of the lens in use, in dioptres; 0 = unknown. */
+  static volatile float nearestDiopters = 0f;
+  private float wideNearest;   // nearest focus of the wide lens, set by wideLensFocus()
   @Nullable private Float wideFocusDiopters;   // null = not looked up yet; 0 = keep auto-focus
 
   /**
@@ -343,7 +351,27 @@ class FpsCamera2Session implements CameraSession {
    * No usable data for the wide lens (no hyperfocal distance, fixed focus, uncalibrated units) = auto.
    */
   private void applyFocusForZoom(CaptureRequest.Builder b) {
-    final float fixed = zoomRatio < 1f ? wideLensFocus() : 0f;
+    if (focusX >= 0f && focusPointOnWide != (zoomRatio < 1f) && !"focusing".equals(focusPointState)) {
+      // Zoomed onto the other lens: the held distance belongs to the lens that was focused.
+      focusX = -1f; focusY = -1f; focusPointState = ""; focusPointDiopters = -1f; focusRun++;
+    }
+    if (focusX >= 0f) {
+      // AF mode AUTO keeps the lens where the last run left it (a new session runs it again).
+      b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO);
+      activeFocus = "point";
+      return;
+    }
+    final float wideFixed = wideLensFocus();   // also fills wideNearest
+    final Float mainNearest = cameraCharacteristics.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+    nearestDiopters = zoomRatio < 1f && wideNearest > 0f ? wideNearest : (mainNearest == null ? 0f : mainNearest);
+    if (manualFocus >= 0f) {
+      final float d = nearestDiopters > 0f ? Math.min(manualFocus, nearestDiopters) : manualFocus;
+      b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
+      b.set(CaptureRequest.LENS_FOCUS_DISTANCE, d);
+      activeFocus = String.format(java.util.Locale.ROOT, "manual %.2f dpt", d);
+      return;
+    }
+    final float fixed = zoomRatio < 1f ? wideFixed : 0f;
     if (fixed > 0f) {
       b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
       b.set(CaptureRequest.LENS_FOCUS_DISTANCE, fixed);
@@ -385,6 +413,7 @@ class FpsCamera2Session implements CameraSession {
               && calibration != null
               && calibration != CameraMetadata.LENS_INFO_FOCUS_DISTANCE_CALIBRATION_UNCALIBRATED;
           result = usable ? hyperfocal / 2f : 0f;
+          wideNearest = usable ? nearest : 0f;
         }
       }
     } catch (CameraAccessException | RuntimeException e) {
@@ -395,7 +424,164 @@ class FpsCamera2Session implements CameraSession {
     return result;
   }
 
+  // ---- CamLeon: focus point --------------------------------------------------------------------
+
+  /** Point to focus on, in picture coordinates 0..1 (x from the left, y from the top); below 0 = none. */
+  static volatile float focusX = -1f;
+  static volatile float focusY = -1f;
+  /** "" (no point), "focusing", "locked" or "failed" (the last run found no focus; the default rule is back). */
+  static volatile String focusPointState = "";
+  /** Where a locked point focus ended up, in dioptres (1 / metres); below 0 = unknown. */
+  static volatile float focusPointDiopters = -1f;
+  private static volatile boolean focusPointOnWide;
+  /** Told how a focus-point run ended (on the camera thread). */
+  @Nullable static volatile FpsCamera2Capturer.FocusPointListener focusPointListener;
+  private int focusRun;
+
+  /**
+   * Focus once on a point of the picture and hold that distance (AF mode AUTO moves the lens only on a
+   * trigger). Holding matters on a gimbal: after a pan the point shows something else, the distance to
+   * the field stays. A zoom change onto the other lens, or a run that finds no focus, returns to the
+   * default rule (applyFocusForZoom).
+   */
+  static void focusAt(float x, float y) {
+    focusX = Math.max(0f, Math.min(1f, x));
+    focusY = Math.max(0f, Math.min(1f, y));
+    focusPointState = "focusing";
+    focusPointDiopters = -1f;
+    final FpsCamera2Session s = active;
+    if (s != null) s.cameraThreadHandler.post(s::startPointFocus);
+  }
+
+  /** Manual focus at [diopters] (0 = infinity), or below 0 for the default rule; ends a held focus point. */
+  static void setManualFocus(float diopters) {
+    manualFocus = diopters;
+    focusX = -1f; focusY = -1f; focusPointState = ""; focusPointDiopters = -1f;
+    final FpsCamera2Session s = active;
+    if (s != null) s.cameraThreadHandler.post(() -> { s.focusRun++; s.reapplyRequest(); });
+  }
+
+  /** Drop the focus point: back to manual focus or the default rule. */
+  static void focusDefault() {
+    focusX = -1f; focusY = -1f; focusPointState = ""; focusPointDiopters = -1f;
+    final FpsCamera2Session s = active;
+    if (s != null) s.cameraThreadHandler.post(() -> { s.focusRun++; s.reapplyRequest(); });
+  }
+
+  private void startPointFocus() {
+    checkIsOnCameraThread();
+    if (state != SessionState.RUNNING || captureSession == null || requestBuilder == null || focusX < 0f) return;
+    final CaptureRequest.Builder b = requestBuilder;
+    final int run = ++focusRun;
+    focusPointOnWide = zoomRatio < 1f;
+    focusPointState = "focusing";
+    activeFocus = "point";
+    try {
+      b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO);
+      final android.hardware.camera2.params.MeteringRectangle region = focusRegion(focusX, focusY);
+      if (region != null) {
+        b.set(CaptureRequest.CONTROL_AF_REGIONS, new android.hardware.camera2.params.MeteringRectangle[] {region});
+      }
+      b.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_CANCEL);   // release an earlier lock
+      captureSession.capture(b.build(), null, cameraThreadHandler);
+      b.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
+      captureSession.setRepeatingRequest(b.build(), new PointFocusCallback(run), cameraThreadHandler);
+      b.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START);
+      captureSession.capture(b.build(), null, cameraThreadHandler);
+      b.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
+      cameraThreadHandler.postDelayed(() -> finishPointFocus(run, false, -1f), 4000);   // a lens that never answers
+    } catch (CameraAccessException | IllegalStateException | IllegalArgumentException e) {
+      Logging.w(TAG, "focus point failed: " + e);
+      finishPointFocus(run, false, -1f);
+    }
+  }
+
+  private void finishPointFocus(int run, boolean found, float diopters) {
+    checkIsOnCameraThread();
+    if (run != focusRun) return;   // already finished, or a newer run / the default rule took over
+    focusRun++;
+    if (found) {
+      focusPointState = "locked";
+      focusPointDiopters = diopters;
+    } else {
+      focusX = -1f; focusY = -1f; focusPointState = "failed"; focusPointDiopters = -1f;
+    }
+    Logging.d(TAG, "focus point " + focusPointState + " at " + diopters + " dpt");
+    if (state != SessionState.RUNNING || captureSession == null || requestBuilder == null) return;
+    try {
+      if (!found) applyFocusForZoom(requestBuilder);
+      captureSession.setRepeatingRequest(
+          requestBuilder.build(), new CameraCaptureCallback(), cameraThreadHandler);
+    } catch (CameraAccessException | IllegalStateException e) {
+      Logging.w(TAG, "focus point: restoring the request failed: " + e);
+    }
+    final FpsCamera2Capturer.FocusPointListener listener = focusPointListener;
+    if (listener != null) listener.onFocusPoint(found, diopters);
+  }
+
+  /** The 15 % wide square around a picture point, in the coordinates auto-focus regions use. */
+  @Nullable
+  private android.hardware.camera2.params.MeteringRectangle focusRegion(float px, float py) {
+    final Integer maxRegions = cameraCharacteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
+    final Rect array = cameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+    if (maxRegions == null || maxRegions < 1 || array == null) return null;
+    // Field of view the picture is cut from: with CONTROL_ZOOM_RATIO the whole array stands for the
+    // zoomed view, otherwise it is the crop region applyZoom set.
+    Rect view = array;
+    if (Build.VERSION.SDK_INT < 30
+        || cameraCharacteristics.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE) == null) {
+      final Rect crop = requestBuilder.get(CaptureRequest.SCALER_CROP_REGION);
+      if (crop != null) view = crop;
+    }
+    float x = px, y = py;
+    if (getFrameOrientation() == 180) { x = 1f - x; y = 1f - y; }   // phone mounted the other way round
+    // The 16:9 picture is the centre of the (usually 4:3) view.
+    final float viewAspect = view.width() / (float) view.height();
+    final float pictureAspect = captureFormat.width / (float) captureFormat.height;
+    if (viewAspect < pictureAspect) y = 0.5f + (y - 0.5f) * (viewAspect / pictureAspect);
+    else x = 0.5f + (x - 0.5f) * (pictureAspect / viewAspect);
+    final int half = Math.round(view.width() * 0.075f);
+    final int cx = view.left + Math.round(x * view.width());
+    final int cy = view.top + Math.round(y * view.height());
+    final int left = Math.max(view.left, Math.min(view.right - 2 * half, cx - half));
+    final int top = Math.max(view.top, Math.min(view.bottom - 2 * half, cy - half));
+    return new android.hardware.camera2.params.MeteringRectangle(left, top, 2 * half, 2 * half,
+        android.hardware.camera2.params.MeteringRectangle.METERING_WEIGHT_MAX);
+  }
+
+  private class PointFocusCallback extends CameraCaptureCallback {
+    private final int run;
+    private boolean scanning;
+    private int frames;
+    PointFocusCallback(int run) { this.run = run; }
+
+    @Override
+    public void onCaptureCompleted(CameraCaptureSession session, CaptureRequest request,
+        android.hardware.camera2.TotalCaptureResult result) {
+      super.onCaptureCompleted(session, request, result);
+      if (run != focusRun) return;
+      frames++;
+      final Integer af = result.get(android.hardware.camera2.CaptureResult.CONTROL_AF_STATE);
+      if (af == null) return;
+      if (af == android.hardware.camera2.CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN) { scanning = true; return; }
+      if (!scanning && frames < 20) return;   // a lock still reported from before this run
+      if (af == android.hardware.camera2.CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED) {
+        final Float d = result.get(android.hardware.camera2.CaptureResult.LENS_FOCUS_DISTANCE);
+        finishPointFocus(run, true, d == null ? -1f : d);
+      } else if (af == android.hardware.camera2.CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED) {
+        finishPointFocus(run, false, -1f);
+      }
+    }
+  }
+
   private static class CameraCaptureCallback extends CameraCaptureSession.CaptureCallback {
+    @Override
+    public void onCaptureCompleted(CameraCaptureSession session, CaptureRequest request,
+        android.hardware.camera2.TotalCaptureResult result) {
+      final Float d = result.get(android.hardware.camera2.CaptureResult.LENS_FOCUS_DISTANCE);
+      if (d != null) lensDiopters = d;
+    }
+
     @Override
     public void onCaptureFailed(
         CameraCaptureSession session, CaptureRequest request, CaptureFailure failure) {
