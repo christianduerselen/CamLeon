@@ -3,7 +3,6 @@ import org.gradle.api.GradleException
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -41,7 +40,7 @@ val signingProps = Properties().apply {
 
 android {
     namespace = "de.camleon"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 2 } }   // AndroidX of late 2026 needs 37.1+; targetSdk stays 36
 
     defaultConfig {
         applicationId = "de.camleon.app"
@@ -75,7 +74,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -86,25 +84,30 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+}
+
 dependencies {
-    implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")   // the lock icon; no longer pulled in by material3
 
     // RTMP push + recording (encoder, muxer).
-    implementation("com.github.pedroSG94.RootEncoder:library:2.4.7")
+    implementation("com.github.pedroSG94.RootEncoder:library:2.8.2")
     // WebRTC (prebuilt libwebrtc, org.webrtc.*): camera owner + low-latency browser preview.
     implementation("io.getstream:stream-webrtc-android:1.3.10")
     // Embedded LAN control server (browser page + JSON API).
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     // QR code of the control URL in the phone UI.
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:core:3.5.4")
 
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     testImplementation("junit:junit:4.13.2")
 }

@@ -14,7 +14,10 @@ streaming and local recording, plus a browser control page with live preview in 
 - Camera: the rear camera is selectable when the phone exposes several to apps (labelled by field of
   view and megapixels), and a zoom crops the sensor image before scaling — live, for stream, recording
   and preview alike, lossless up to about 2× at 1080p. The gimbal tracks with its own camera.
-- Streaming/recording: RootEncoder (H.264/AAC), one encoder shared by stream and recording.
+- Streaming/recording: RootEncoder (H.264/AAC), one encoder shared by stream and recording. Since
+  1.8.0 every frame keeps the camera's capture time on its way through the encoder, so stream and
+  file have the camera's frame spacing (before, the time a frame left the encoder was used, which
+  made the spacing uneven).
   Preview to the browser: WebRTC at 30 fps, resolution/bitrate per the "Browser preview" setting
   (360p · 0.8 Mbps … 1080p · 4 Mbps, default 540p · 1.5 Mbps; never above the capture resolution;
   a change applies to open viewers at once) — per viewer (each open browser
@@ -95,7 +98,9 @@ the MP4 is then not finalized and usually does not play.
 
 ## Build
 
-Requirements: Android Studio JBR (Java 17), Android SDK 36, .NET SDK with the `nbgv` tool.
+Requirements: Java 17 or newer (built with Android Studio's JBR 21), Android SDK platform 37.2 (the build
+fetches it when the SDK licences are accepted), .NET SDK with the `nbgv` tool. Toolchain since 1.8.0:
+Gradle 9.9, Android Gradle plugin 9.5 with its built-in Kotlin 2.5.
 
 ```
 dotnet tool install -g nbgv            # once

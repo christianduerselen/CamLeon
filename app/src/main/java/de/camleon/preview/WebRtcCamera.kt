@@ -284,7 +284,9 @@ class WebRtcCamera(private val context: Context) {
     fun attachOutput(surface: Surface, w: Int, h: Int) {
         detachOutput()
         val r = EglRenderer("fanout")
-        r.init(eglBase.eglBaseContext, EglBase.CONFIG_PLAIN, GlRectDrawer())
+        // usePresentationTimeStamp: every frame carries its capture time into RootEncoder's input, which
+        // passes it on to the encoder — stream and file then have the camera's frame spacing.
+        r.init(eglBase.eglBaseContext, EglBase.CONFIG_PLAIN, GlRectDrawer(), true)
         r.setLayoutAspectRatio(w.toFloat() / h.toFloat())
         r.createEglSurface(surface)
         landscapeLock?.tap = r
@@ -545,6 +547,24 @@ class WebRtcCamera(private val context: Context) {
  * are replaced by the last landscape rotation seen (0° by default = landscape with the camera on the
  * left, the usual mount). [tap] gets every frame first, before libwebrtc's adapter (RootEncoder output).
  */
+/**
+ * Timestamps for the frames handed to the stream/recording encoder: the camera's own frame spacing
+ * (regular, unlike the moment a frame happens to pass a thread), kept on the system clock that the
+ * audio uses. A camera whose timestamps jump (restart, another time base) is re-anchored to the clock.
+ */
+private class FeedClock {
+    private var lastSource = 0L
+    private var current = 0L
+    fun stamp(sourceNs: Long): Long {
+        val now = System.nanoTime()
+        val step = sourceNs - lastSource
+        current = if (current == 0L || step <= 0L || step > 1_000_000_000L) now else current + step
+        if (kotlin.math.abs(current - now) > 100_000_000L) current = now
+        lastSource = sourceNs
+        return current
+    }
+}
+
 private class LandscapeLock(
     private val downstream: org.webrtc.CapturerObserver,
     private val previewMaxHeight: () -> Int,
@@ -554,6 +574,7 @@ private class LandscapeLock(
     @Volatile var frames = 0L; private set
     /** Full capture frames for the stream/recording encoder (RootEncoder fan-out). */
     @Volatile var tap: org.webrtc.VideoSink? = null
+    private val feedClock = FeedClock()
     /** Full capture frames for a snapshot; set only while one is being taken. */
     @Volatile var snapshot: org.webrtc.VideoSink? = null
     override fun onCapturerStarted(success: Boolean) = downstream.onCapturerStarted(success)
@@ -564,7 +585,8 @@ private class LandscapeLock(
         if (r == 0 || r == 180) lastLandscape = r
         val out = if (r == 0 || r == 180) frame
             else org.webrtc.VideoFrame(frame.buffer, lastLandscape, frame.timestampNs)   // buffer stays owned by the original frame (no extra retain/release)
-        tap?.onFrame(out)   // EglRenderer retains the buffer itself while it renders
+        // EglRenderer retains the buffer itself while it renders; the frame it gets is stamped for the encoder.
+        tap?.onFrame(org.webrtc.VideoFrame(out.buffer, out.rotation, feedClock.stamp(frame.timestampNs)))
         snapshot?.onFrame(out)
         // Browser preview: scale to the preview height HERE. The sender's scaleResolutionDownBy is not
         // honoured by hardware encoders that follow the frame size (Pixel 9: every viewer got the full

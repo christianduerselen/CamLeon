@@ -85,7 +85,9 @@ class ChameleonBleClient(private val context: Context) {
         if (scanning) return
         _found.value = emptyList()
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-        a.bluetoothLeScanner.startScan(filters, settings, scanCb)
+        // Null when Bluetooth went off between the check above and here.
+        val scanner = a.bluetoothLeScanner ?: run { _state.value = ConnState.OFF; ProtocolLog.event("bluetooth is off"); return }
+        scanner.startScan(filters, settings, scanCb)
         scanning = true
         if (gatt == null) _state.value = ConnState.SCANNING
         ProtocolLog.event("scan started")

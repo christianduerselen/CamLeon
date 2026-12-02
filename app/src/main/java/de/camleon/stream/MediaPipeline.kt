@@ -8,10 +8,10 @@ import android.view.SurfaceView
 import com.pedro.common.ConnectChecker
 import com.pedro.library.base.recording.RecordController
 import com.pedro.library.rtmp.RtmpStream
-import com.pedro.library.util.AndroidMuxerRecordController
-import com.pedro.library.util.sources.audio.MicrophoneSource
-import com.pedro.library.util.sources.audio.NoAudioSource
-import com.pedro.library.util.sources.video.VideoSource
+import com.pedro.encoder.input.sources.OrientationForced
+import com.pedro.encoder.input.sources.audio.MicrophoneSource
+import com.pedro.encoder.input.sources.audio.NoAudioSource
+import com.pedro.encoder.input.sources.video.VideoSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,7 +61,6 @@ class MediaPipeline(
     private var previewView: SurfaceView? = null
     private var settings: CaptureSettings = CaptureSettings()
     private var preparedFor: CaptureSettings? = null
-    private val recordController = VideoOnlyRecordController()
 
     private val connectChecker = object : ConnectChecker {
         override fun onConnectionStarted(url: String) { _stream.value = StreamState.Connecting }
@@ -88,7 +87,7 @@ class MediaPipeline(
                 else -> {}
             }
         }
-        override fun onError(e: Exception) { lastError = "record: ${e.message}"; Log.e(TAG, "record error", e); _recording.value = false }
+        override fun onError(e: Exception?) { lastError = "record: ${e?.message}"; Log.e(TAG, "record error", e); _recording.value = false }
         override fun onNewBitrate(bitrate: Long) {}
     }
 
@@ -104,7 +103,6 @@ class MediaPipeline(
                 it.getGlInterface().setCameraOrientation(0)
             }
         } else RtmpStream(context, connectChecker)
-        s.setRecordController(recordController)
         rtmp = s; s
     }
 
@@ -124,7 +122,7 @@ class MediaPipeline(
     private fun fixOrientation(s: RtmpStream) {
         runCatching {
             val g = s.getGlInterface()
-            g.forceOrientation(com.pedro.library.view.OrientationForced.LANDSCAPE)
+            g.forceOrientation(OrientationForced.LANDSCAPE)
             g.setIsPortrait(false)
             g.setCameraOrientation(0)
             g.setPreviewRotation(0)
@@ -211,7 +209,6 @@ class MediaPipeline(
         val audio = st.audioEnabled
         if (audio != (s.audioSource !is NoAudioSource)) s.changeAudioSource(if (audio) MicrophoneSource() else NoAudioSource())
         s.getStreamClient().setOnlyVideo(!audio)
-        recordController.videoOnly = !audio
         val audioOk = s.prepareAudio(44_100, true, 128_000)      // also when off: the encoder is prepared on every start
         if (videoOk && audioOk) { preparedFor = st; true }
         else { preparedFor = null; fail("encoder prepare failed (video=$videoOk audio=$audioOk)"); false }
@@ -273,7 +270,8 @@ class MediaPipeline(
             shown = file.absolutePath
         }
         return try {
-            s.startRecord(file.absolutePath, recordListener)
+            // Audio off: the file gets a video track only (otherwise the muxer waits for audio that never comes).
+            s.startRecord(file.absolutePath, if (st.audioEnabled) RecordController.RecordTracks.ALL else RecordController.RecordTracks.VIDEO, recordListener)
             fixOrientation(s)
             recordPath = file.absolutePath
             _recordFile.value = shown
@@ -322,9 +320,9 @@ class MediaPipeline(
         portrait?.let { g.setIsPortrait(it); applied += "portrait=$it" }
         forced?.let { f ->
             val v = when (f.lowercase()) {
-                "landscape" -> com.pedro.library.view.OrientationForced.LANDSCAPE
-                "portrait" -> com.pedro.library.view.OrientationForced.PORTRAIT
-                else -> com.pedro.library.view.OrientationForced.NONE
+                "landscape" -> OrientationForced.LANDSCAPE
+                "portrait" -> OrientationForced.PORTRAIT
+                else -> OrientationForced.NONE
             }
             g.forceOrientation(v); applied += "forced=$v"
         }
@@ -422,13 +420,6 @@ class MediaPipeline(
         }
         rtmp = null; preparedFor = null
         _stream.value = StreamState.Off; _recording.value = false; _previewing.value = false
-    }
-
-    /** RootEncoder never tells its muxer "video only" → without it the MP4 waits for an audio track forever. */
-    private class VideoOnlyRecordController : AndroidMuxerRecordController() {
-        @Volatile var videoOnly = false
-        override fun setVideoFormat(videoFormat: android.media.MediaFormat, isOnlyVideo: Boolean) =
-            super.setVideoFormat(videoFormat, isOnlyVideo || videoOnly)
     }
 
     private companion object { const val TAG = "MediaPipeline"; const val RECORD_FOLDER = "CamLeon"; const val FEED_CHECK_MS = 500L }

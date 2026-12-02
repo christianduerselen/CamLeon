@@ -2,7 +2,7 @@ package de.camleon.preview
 
 import android.graphics.SurfaceTexture
 import android.view.Surface
-import com.pedro.library.util.sources.video.VideoSource
+import com.pedro.encoder.input.sources.video.VideoSource
 
 /**
  * RootEncoder [VideoSource] that is fed by [WebRtcCamera] instead of opening its own camera.
