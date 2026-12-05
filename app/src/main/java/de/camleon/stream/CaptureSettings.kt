@@ -44,6 +44,11 @@ data class CaptureSettings(
     // --- Manual pad speed 10..100 (one value for the app, the control page and the remote page;
     //     never locked, saved like every other setting)
     val manualSpeed: Int = 50,
+    // --- Guide lines over the live picture (app preview, control page, remote view) for aligning the
+    //     camera at mounting. An overlay of the viewers only: never part of stream, recording or snapshot.
+    val guideLines: Boolean = false,
+    // --- Ask GitHub at app start whether a newer release exists (one request; see AppUpdate). Never locked.
+    val updateCheck: Boolean = true,
 ) {
     enum class FocusMode { AUTO, MANUAL }
     enum class ScreenMode(val label: String) {
@@ -90,6 +95,8 @@ data class CaptureSettings(
         put("screenMode", screenMode.name)
         put("keepInBackground", keepInBackground)
         put("manualSpeed", manualSpeed)
+        put("guideLines", guideLines)
+        put("updateCheck", updateCheck)
         put("tracking", tracking.toJson())
     }
 
@@ -110,6 +117,8 @@ data class CaptureSettings(
         screenMode = p["screenMode"]?.let { m -> ScreenMode.entries.firstOrNull { it.name.equals(m, true) } } ?: screenMode,
         keepInBackground = p["keepInBackground"]?.toBooleanStrictOrNull() ?: keepInBackground,
         manualSpeed = (p["speed"] ?: p["manualSpeed"])?.toIntOrNull()?.coerceIn(10, 100) ?: manualSpeed,
+        guideLines = (p["guides"] ?: p["guideLines"])?.toBooleanStrictOrNull() ?: guideLines,
+        updateCheck = p["updateCheck"]?.toBooleanStrictOrNull() ?: updateCheck,
         tracking = tracking.applyParams(p),
     )
 
@@ -147,6 +156,8 @@ data class CaptureSettings(
             screenMode = runCatching { ScreenMode.valueOf(o.optString("screenMode", ScreenMode.ON.name)) }.getOrDefault(ScreenMode.ON),
             keepInBackground = o.optBoolean("keepInBackground", false),
             manualSpeed = o.optInt("manualSpeed", 50).coerceIn(10, 100),
+            guideLines = o.optBoolean("guideLines", false),
+            updateCheck = o.optBoolean("updateCheck", true),
             tracking = o.optJSONObject("tracking")?.let { TrackingSettings.fromJson(it) } ?: TrackingSettings(),
         )
 

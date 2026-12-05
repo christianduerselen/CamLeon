@@ -111,5 +111,23 @@ window.CamLeon = (() => {
     };
   }
 
-  return { api, post, pad, preview };
+  // ---- guide lines over the live picture: for aligning the camera at mounting (is it level, where is the
+  // picture centre). A square grid of dashed lines, symmetric around the centre; the two centre lines are
+  // coloured and a ring marks the centre. Drawn by the viewer only — never in stream, recording or snapshot.
+  // svg: an <svg viewBox="0 0 1600 900"> laid over the 16:9 picture (its default "meet" scaling letterboxes
+  // exactly like the video's object-fit: contain). Line widths and dashes stay in screen pixels.
+  function guides(svg) {
+    const W = 1600, H = 900, S = H / 6, cx = W / 2, cy = H / 2, lines = [];
+    for (let k = -Math.floor((cx - 1) / S); cx + k * S < W; k++) lines.push([cx + k * S, 0, cx + k * S, H, k === 0]);
+    for (let k = -Math.floor((cy - 1) / S); cy + k * S < H; k++) lines.push([0, cy + k * S, W, cy + k * S, k === 0]);
+    const ne = ' fill="none" vector-effect="non-scaling-stroke"';
+    const ln = (l, stroke, w) => `<line x1="${l[0]}" y1="${l[1]}" x2="${l[2]}" y2="${l[3]}" stroke="${stroke}" stroke-width="${w}" stroke-dasharray="${l[4] ? '12 6' : '6 6'}"${ne}/>`;
+    const ring = (stroke, w) => `<circle cx="${cx}" cy="${cy}" r="${S / 5}" stroke="${stroke}" stroke-width="${w}"${ne}/>`;
+    // dark underlay first, so the lines stay visible on a bright picture
+    svg.innerHTML = lines.map(l => ln(l, 'rgba(0,0,0,.45)', 3)).join('') + ring('rgba(0,0,0,.45)', 3.5)
+      + lines.map(l => ln(l, l[4] ? '#ffd54a' : 'rgba(255,255,255,.85)', l[4] ? 1.5 : 1)).join('') + ring('#ffd54a', 1.5);
+    return { show(on) { svg.style.display = on ? '' : 'none'; } };
+  }
+
+  return { api, post, pad, preview, guides };
 })();

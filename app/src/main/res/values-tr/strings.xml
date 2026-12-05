@@ -105,6 +105,7 @@
     <string name="camera_chip">Kamera: %1$s</string>
     <string name="zoom_label">Zoom %1$s×</string>
     <string name="zoom_hint">Zoom, sensör görüntüsünü ölçeklemeden önce kırpar (1080p\'de yaklaşık 2×\'e kadar kayıpsız). Gimbal kendi kamerasıyla takip eder ve zoomu görmez.</string>
+    <string name="guide_lines">Kılavuz çizgileri</string>
     <string name="phone_section">Telefon</string>
     <string name="display_label">Ekran</string>
     <string name="scr_on">açık tut</string>
@@ -114,6 +115,29 @@
     <string name="keep_background">Arka planda çalışmaya devam et</string>
     <string name="keep_background_off_hint">CamLeon\'u son uygulamalardan kaydırıp kapatmak uygulamayı sonlandırır (süren kayıt önce kaydedilir).</string>
     <string name="keep_background_on_hint">CamLeon\'u yalnızca „Çıkış” sonlandırır; son uygulamalardan kaydırmak her şeyi çalışır bırakır.</string>
+    <string name="update_title">Güncelleme mevcut</string>
+    <string name="update_text">CamLeon %1$s mevcut (yüklü: %2$s).</string>
+    <string name="update_install">İndir ve yükle</string>
+    <string name="update_page">İndirme sayfasını aç</string>
+    <string name="update_later">Sonra</string>
+    <string name="update_ignore">Bu sürümü atla</string>
+    <string name="update_state_ignored">%1$s mevcut (atlandı)</string>
+    <string name="update_install_note">CamLeon yükleme sırasında kapanır ve sonrasında yeniden açılmalıdır. Android onay isteyebilir.</string>
+    <string name="update_busy">Önce yayını ve kaydı durdurun.</string>
+    <string name="update_downloading">İndiriliyor … %1$d %%</string>
+    <string name="update_installing">Yükleniyor …</string>
+    <string name="update_failed">Güncelleme başarısız: %1$s</string>
+    <string name="update_permission">Sonraki ekranda CamLeon\'un uygulama yüklemesine izin verin, ardından güncellemeyi yeniden başlatın.</string>
+    <string name="update_setting">Uygulama açılışında güncellemeleri denetle</string>
+    <string name="update_check_now">Şimdi denetle</string>
+    <string name="update_state_checking">denetleniyor …</string>
+    <string name="update_state_current">güncel</string>
+    <string name="update_state_available">%1$s mevcut</string>
+    <string name="update_state_failed">denetim başarısız</string>
+    <string name="update_show">Güncelle …</string>
+    <string name="update_done_title">CamLeon %1$s yüklendi</string>
+    <string name="update_done_text">CamLeon\'u yeniden açmak için dokunun.</string>
+    <string name="update_channel">Güncellemeler</string>
 
     <!-- status messages produced by the session (English keys, translated here) -->
     <string name="msg_preparing">gimbal hazırlanıyor…</string>

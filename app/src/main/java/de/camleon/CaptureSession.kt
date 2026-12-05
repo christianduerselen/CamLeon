@@ -79,6 +79,7 @@ object CaptureSession {
     fun init(context: Context) {
         if (initialized) return
         appContext = context.applicationContext
+        AppUpdate.init(appContext)
         camera = WebRtcCamera(appContext)
         // Only offer what this phone's camera can really deliver; a saved quality that is not
         // supported here (e.g. after moving to another phone) falls back to the best supported one.
@@ -139,6 +140,7 @@ object CaptureSession {
         if (autoStartDone) return
         autoStartDone = true
         val s = _settings.value
+        if (s.updateCheck) AppUpdate.checkNow()   // once per app start; the phone UI then offers the update
         if (s.streamAutoStart && s.isUrlValid()) { Log.i(TAG, "auto-start streaming"); media.startStreaming(s) }
         if (s.recordAutoStart) { Log.i(TAG, "auto-start recording"); media.startRecording(s) }
     }
@@ -237,6 +239,19 @@ object CaptureSession {
             }.onFailure { Log.w(TAG, "shutdown: ${it.message}") }
             done()
         }
+    }
+
+    /**
+     * Before the app replaces itself ([AppUpdate]): the installation ends the process, so it is refused while
+     * stream or recording run (false); a running tracking or manual move is stopped.
+     */
+    fun prepareForUpdate(): Boolean {
+        val lk = locks()
+        if (lk.streaming || lk.recording) return false
+        homeJob?.cancel(); cancelTiltRestore(); homing = false
+        if (gimbalReady() && (_tracking.value || gimbalTrackingActive)) setTracking(false, restoreTilt = false)
+        else if (manualYaw != 0 || manualPitch != 0) stopMove()
+        return true
     }
 
     /** Phone health block (also shown in the app's status card): battery, power, thermal, storage. */
@@ -640,6 +655,7 @@ object CaptureSession {
             // Phone health (battery/power, thermal status, free storage) for remote monitoring.
             put("phone", phoneStatus())
             put("version", BuildConfig.VERSION_NAME); put("debug", BuildConfig.DEBUG)
+            put("update", AppUpdate.toJson())   // update check: state idle|checking|current|available|failed, latest, pageUrl, ignored
             put("locks", locks().toJson())
             put("modes", de.camleon.stream.ChameleonModes.toJson())
             put("preview", JSONObject().apply { put("cameraStarted", camera.started); put("cameraLost", camera.lost); put("viewers", camera.viewerCount())

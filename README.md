@@ -159,6 +159,28 @@ or copy the APK to the phone and open it (allow "install unknown apps" for the f
 Debug builds use the application id `de.camleon.app.debug` and install side by side with the release
 (`de.camleon.app`). Run only one of them at a time: both use the camera, the gimbal link and port 8080.
 
+### Update check and self-update
+
+At app start CamLeon asks GitHub once whether a newer release exists (`api.github.com`, nothing but the
+request itself is sent; switch it off under Settings → Phone or with `updateCheck=false`). "Check now"
+next to the version does the same on demand. When a newer release exists, the app shows a dialog with
+two ways to get it:
+
+- **Open download page** — the release page in the phone's browser; download and install by hand as above.
+- **Download and install** — CamLeon downloads the release's APK, checks it (size, checksum, package,
+  higher version) and hands it to Android as an in-place update; settings and the remembered gimbal
+  stay. Android asks once to allow CamLeon to install apps, verifies the signature itself and may ask
+  for confirmation. The installation ends the app, so it is not offered while stream or recording
+  run, and CamLeon has to be opened again afterwards — a notification offers it (Android does not let
+  an app that was just replaced bring its camera back by itself). Release builds only.
+
+"Later" hides the dialog until the next app start. "Skip this version" hides it for good: CamLeon asks
+again only when a release newer than the skipped one appears ("Check now" and the "Update …" button next
+to the version still bring the dialog back). The control page shows a note with a link to the release
+page — not for a skipped version; installing is deliberately offered on the phone only. The status has
+the block `update`: `installed`, `state` (`idle`, `checking`, `current`, `available`, `failed`), and for
+an available release `latest`, `pageUrl`, `selfUpdate`, `ignored`.
+
 ## Debug builds only
 
 - Developer card on the web page: open `http://<phone-ip>:8080/?dev` (protocol tools, raw BLE frames,
@@ -174,13 +196,14 @@ POST /api/tracking?on=true|false
 POST /api/streaming?on=true|false
 POST /api/recording?on=true|false
 GET  /api/status
-POST /api/settings?quality=P1080&bitrate=8000&audio=true&previewQuality=P540&url=rtmp://...&sport=BASKETBALL&variant=full_high&youth=false&yawRange=120&acceleration=800&screenMode=ON&keepInBackground=false&camera=<id>&zoom=1.5&keepTilt=true&speed=50&focus=auto|manual&focusDiopters=0.5
+POST /api/settings?quality=P1080&bitrate=8000&audio=true&previewQuality=P540&url=rtmp://...&sport=BASKETBALL&variant=full_high&youth=false&yawRange=120&acceleration=800&screenMode=ON&keepInBackground=false&camera=<id>&zoom=1.5&keepTilt=true&speed=50&focus=auto|manual&focusDiopters=0.5&guides=true|false&updateCheck=true|false
 POST /api/focus?mode=auto | ?mode=manual&d=<dioptres> | ?x=0..1&y=0..1   (focus, see below)
 POST /api/gimbal/move?yaw=-100..100&pitch=-100..100      POST /api/gimbal/stop
 POST /api/gimbal/home?axis=yaw|pitch                     POST /api/gimbal/home/cancel
 GET  /api/snapshot.jpg                                    (current camera frame at capture resolution)
 GET  /api/recordings                                     GET  /api/recordings/file?name=…[&download=1]
 POST /api/recordings/delete?name=…
+POST /api/update/check                                   (ask GitHub for the latest release now; result in status `update`)
 ```
 
 `bitrate` is the video bitrate in kbit/s (500–30000; `0` = automatic, the quality's own). The status
@@ -193,6 +216,13 @@ the manual value. The mode is saved. The status has `settings.focusMode` / `sett
 `preview.focus`, `preview.focusDiopters` (where the lens stands now), `preview.focusNearestDiopters`
 (the lens's close-up limit) and `preview.focusPoint` (`state`: `focusing`, `failed` or empty).
 `audio=true|false` works at any time; `false` silences the microphone, the audio track stays.
+
+Guide lines: `guides=true|false` (status `settings.guideLines`) lays dashed lines over the live picture
+in the app, on the control page and in the remote view — for aligning the camera at mounting: a square
+grid around the picture centre (spacing = a sixth of the picture height), the two centre lines coloured,
+a ring on the centre. One saved switch for all three: the grid button in the top right corner of the
+app's preview, "Guide lines" in the live preview card, the grid button in the remote view's top strip.
+The lines are drawn by the viewer only; stream, recording and snapshot never contain them.
 
 ### Recordings
 

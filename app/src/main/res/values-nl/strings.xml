@@ -105,6 +105,7 @@
     <string name="camera_chip">Camera: %1$s</string>
     <string name="zoom_label">Zoom %1$s×</string>
     <string name="zoom_hint">Zoom snijdt het sensorbeeld bij vóór het schalen (verliesvrij tot ongeveer 2× bij 1080p). De gimbal trackt met zijn eigen camera en ziet de zoom niet.</string>
+    <string name="guide_lines">Hulplijnen</string>
     <string name="phone_section">Telefoon</string>
     <string name="display_label">Scherm</string>
     <string name="scr_on">aan laten</string>
@@ -114,6 +115,29 @@
     <string name="keep_background">Op de achtergrond blijven draaien</string>
     <string name="keep_background_off_hint">CamLeon wegvegen uit de recente apps sluit de app af (een lopende opname wordt eerst opgeslagen).</string>
     <string name="keep_background_on_hint">Alleen „Afsluiten” sluit CamLeon af; wegvegen uit de recente apps laat alles doorlopen.</string>
+    <string name="update_title">Update beschikbaar</string>
+    <string name="update_text">CamLeon %1$s is beschikbaar (geïnstalleerd: %2$s).</string>
+    <string name="update_install">Downloaden en installeren</string>
+    <string name="update_page">Downloadpagina openen</string>
+    <string name="update_later">Later</string>
+    <string name="update_ignore">Deze versie overslaan</string>
+    <string name="update_state_ignored">%1$s beschikbaar (overgeslagen)</string>
+    <string name="update_install_note">CamLeon sluit tijdens de installatie en moet daarna opnieuw worden geopend. Android kan om bevestiging vragen.</string>
+    <string name="update_busy">Stop eerst het streamen en de opname.</string>
+    <string name="update_downloading">Downloaden … %1$d %%</string>
+    <string name="update_installing">Installeren …</string>
+    <string name="update_failed">Update mislukt: %1$s</string>
+    <string name="update_permission">Sta CamLeon op het volgende scherm toe apps te installeren en start de update daarna opnieuw.</string>
+    <string name="update_setting">Bij het starten van de app op updates controleren</string>
+    <string name="update_check_now">Nu controleren</string>
+    <string name="update_state_checking">controleren …</string>
+    <string name="update_state_current">up-to-date</string>
+    <string name="update_state_available">%1$s beschikbaar</string>
+    <string name="update_state_failed">controle mislukt</string>
+    <string name="update_show">Updaten …</string>
+    <string name="update_done_title">CamLeon %1$s geïnstalleerd</string>
+    <string name="update_done_text">Tik om CamLeon weer te openen.</string>
+    <string name="update_channel">Updates</string>
 
     <!-- status messages produced by the session (English keys, translated here) -->
     <string name="msg_preparing">gimbal wordt voorbereid…</string>

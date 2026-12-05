@@ -26,7 +26,7 @@
   input[type=text] { font-family:ui-monospace,monospace; }
   .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
   button { padding:10px 14px; border:0; border-radius:8px; font:inherit; font-weight:600; cursor:pointer; color:#fff; background:#2c323c; user-select:none; -webkit-user-select:none; touch-action:manipulation; }
-  .start { background:var(--acc); } .stop { background:var(--err); } .sm { padding:7px 12px; font-size:13px; }
+  .start { background:var(--acc); } .stop { background:var(--err); } .sm { padding:7px 12px; font-size:13px; } button.on { background:var(--acc); }
   .pill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600; background:#2c323c; color:var(--mut); }
   .s-live,.s-ready,.s-on { background:var(--ok); color:#06301f; } .s-error { background:var(--err); color:#fff; } .s-connecting,.s-discovering,.s-scanning { background:#4f9cff; color:#fff; }
   .mut { color:var(--mut); font-size:13px; }
@@ -61,6 +61,7 @@
   .tx { color:#8ab4f8; } .rx { color:#81c995; } .ev { color:var(--mut); } .rxc { color:#5f6368; } .bad { color:var(--err); }
   details summary { cursor:pointer; color:var(--mut); font-weight:600; font-size:14px; }
   video { width:100%; aspect-ratio:16/9; background:#000; border-radius:8px; display:block; }
+  .pvwrap { position:relative; margin-top:8px; } .pvwrap svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
   .pad { display:grid; grid-template-columns:repeat(3,56px); grid-template-rows:repeat(3,56px); gap:6px; }
   .pad, .pad * { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
   .pad button { font-size:22px; padding:0; touch-action:none; }
@@ -77,6 +78,14 @@
 <body>
 <div class="wrap">
   <h1><img src="/favicon.svg" alt="" style="width:30px;height:30px;vertical-align:-7px;margin-right:9px;border-radius:7px">CamLeon <span id="err" class="mut" style="color:var(--err);font-weight:400;font-size:13px"></span><select id="langSel"></select></h1>
+
+  <!-- 0. A newer release exists (update check at app start, or "Check now" in the settings) -->
+  <div class="card" id="updcard" style="display:none">
+    <div class="row" style="justify-content:space-between">
+      <div><b id="updTitle"></b><div class="mut" data-i18n="updHow">Install it in the app on the phone.</div></div>
+      <a id="updLink" target="_blank" rel="noopener" class="sm" data-i18n="updPage" style="padding:7px 12px;border-radius:8px;background:#2c323c;color:#fff;font-size:13px;font-weight:600;text-decoration:none">Release page</a>
+    </div>
+  </div>
 
   <!-- 1. Gimbal link -->
   <div class="card" id="linkcard">
@@ -101,11 +110,13 @@
     <div class="row" style="justify-content:space-between">
       <div class="ctitle" style="margin:0" data-i18n="live">Live preview</div>
       <span class="row"><span id="pvinfo" class="mut"></span>
+        <button class="sm" id="btnGuides" data-i18n="guides" onclick="setSetting({guides:!guidesOn})">Guide lines</button>
         <a href="/remote" class="sm" data-i18n="remoteLink" style="padding:7px 12px;border-radius:8px;background:#2c323c;color:#fff;font-size:13px;font-weight:600;text-decoration:none">Remote</a>
         <button class="sm start" id="pvstart" data-i18n="startPreview" onclick="manualStartPreview()">Start preview</button>
         <button class="sm stop" id="pvstop" data-i18n="stop" onclick="stopPreview()" style="display:none">Stop</button></span>
     </div>
-    <video id="pv" autoplay playsinline muted style="margin-top:8px"></video>
+    <!-- guide lines: an overlay of this page only, never in stream or recording -->
+    <div class="pvwrap"><video id="pv" autoplay playsinline muted></video><svg id="guides" viewBox="0 0 1600 900" style="display:none"></svg></div>
     <div id="pvmsg" class="mut" style="margin-top:8px"></div>
   </div>
 
@@ -221,6 +232,9 @@
         <div class="mut" style="margin:4px 0" data-i18n="displayHint">Camera, stream and gimbal keep running with the phone screen dark or off.</div>
         <div class="chk"><input type="checkbox" id="keepBg" onchange="setSetting({keepInBackground:this.checked})"><span data-i18n="keepBg">Keep running in background</span></div>
         <div class="mut" style="margin:4px 0" id="keepBgHint"></div>
+        <div class="chk"><input type="checkbox" id="updCheck" onchange="setSetting({updateCheck:this.checked})"><span data-i18n="updCheck">Check for updates at app start</span></div>
+        <div class="row" style="justify-content:space-between"><span class="mut" id="updState"></span>
+          <button class="sm" id="updNow" data-i18n="updNow" onclick="post('/api/update/check').then(refresh)">Check now</button></div>
 
 
       </div>
@@ -431,6 +445,14 @@ async function refresh() {
     if (focused() !== 'accel') { $('accel').value = cfg.tracking.acceleration; $('accelV').textContent = cfg.tracking.acceleration; }
     // pad speed: one persisted value for the app, this page and the remote page
     if (focused() !== 'spd' && cfg.manualSpeed) { $('spd').value = cfg.manualSpeed; $('spdV').textContent = cfg.manualSpeed; }
+    // update check: the phone asks GitHub at app start (setting) or on "Check now"; installing happens in the app
+    const up = s.update || {}, upText = up.state === 'available' ? t('updAvailable').replace('{x}', up.latest) : '';
+    $('updCheck').checked = cfg.updateCheck !== false; $('updNow').disabled = up.state === 'checking';
+    $('updState').textContent = 'CamLeon ' + (up.installed || s.version || '') +
+      ({ checking: ' · ' + t('updChecking'), current: ' · ' + t('updCurrent'), failed: ' · ' + t('updFailed'), available: ' · ' + upText + (up.ignored ? ' (' + t('updIgnored') + ')' : '') }[up.state] || '');
+    $('updcard').style.display = upText && !up.ignored ? '' : 'none';   // a version skipped on the phone is only named in the settings $('updTitle').textContent = upText; if (up.pageUrl) $('updLink').href = up.pageUrl;
+    // guide lines: one persisted switch for the app, this page and the remote page
+    guidesOn = !!cfg.guideLines; guides.show(guidesOn); $('btnGuides').classList.toggle('on', guidesOn);
   } catch (e) { console.warn('refresh failed', e); /* keep last known */ }
 }
 
@@ -469,6 +491,8 @@ const preview = CamLeon.preview({
   },
 });
 function manualStartPreview() { preview.start(); }
+let guidesOn = false;
+const guides = CamLeon.guides($('guides'));
 function stopPreview() { preview.stop(); }
 const autoPreview = () => preview.auto();
 

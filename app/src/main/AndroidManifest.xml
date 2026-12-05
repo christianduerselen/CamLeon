@@ -19,6 +19,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Self-update from the project's GitHub releases (AppUpdate): hand a downloaded APK to Android's package
+         installer. On Android 12+ an app updating itself may be installed without the confirmation dialog. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- BLE: connect to the Chameleon gimbal. neverForLocation: on Android 12+ scan results are otherwise
          silently EMPTY unless the app also holds the location permission (a denied location dialog then
@@ -53,5 +57,11 @@
             android:name=".CaptureService"
             android:exported="false"
             android:foregroundServiceType="camera|microphone|connectedDevice" />
+        <!-- Self-update: the package installer's result, and "updated — tap to open" once the app was replaced. -->
+        <receiver android:name=".UpdateReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

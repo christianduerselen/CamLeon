@@ -2,7 +2,9 @@ package de.camleon.stream
 
 import android.graphics.Bitmap
 import android.view.SurfaceView
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
@@ -30,6 +33,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -44,10 +48,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -56,6 +66,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import de.camleon.AppQuit
+import de.camleon.AppUpdate
 import de.camleon.CaptureSession
 import de.camleon.R
 import de.camleon.ble.ChameleonBleClient
@@ -86,12 +97,31 @@ fun CaptureScreen() {
         Column(Modifier.weight(1.1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentAlignment = Alignment.BottomStart) {
                 AndroidView(factory = { ctx -> SurfaceView(ctx).also { media.bindPreview(it) } }, modifier = Modifier.fillMaxSize())
+                if (settings.guideLines) GuideLines(Modifier.fillMaxSize())
                 val overlay = buildList {
                     if (tracking) add(stringResource(R.string.overlay_track))
                     if (media.isStreaming()) add(stringResource(R.string.overlay_live, bitrate))
                     if (recording) add(stringResource(R.string.overlay_rec))
                 }.joinToString("  ")
                 Text(overlay, color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(8.dp))
+                // Guide lines on/off: one persisted switch, shared with the browser pages.
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(6.dp).size(44.dp).clip(RoundedCornerShape(10.dp))
+                        .background(if (settings.guideLines) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.4f))
+                        .clickable(onClickLabel = stringResource(R.string.guide_lines), role = Role.Switch) {
+                            CaptureSession.updateSettings(settings.copy(guideLines = !settings.guideLines))
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.size(20.dp)) {   // grid symbol
+                        val w = 1.5.dp.toPx()
+                        drawRect(Color.White, style = Stroke(w))
+                        for (i in 1..2) {
+                            drawLine(Color.White, Offset(size.width * i / 3, 0f), Offset(size.width * i / 3, size.height), w)
+                            drawLine(Color.White, Offset(0f, size.height * i / 3), Offset(size.width, size.height * i / 3), w)
+                        }
+                    }
+                }
             }
             val urls = remember { NetUtil.controlUrls(ControlServer.DEFAULT_PORT) }
             var bigQr by remember { mutableStateOf(false) }
@@ -142,6 +172,7 @@ fun CaptureScreen() {
                 TextButton(onClick = { askQuit = true }) { Text(stringResource(R.string.quit), color = MaterialTheme.colorScheme.error) }
             }
             if (askQuit) QuitDialog(onDismiss = { askQuit = false })
+            UpdateDialog(mediaBusy = recording || media.isStreaming() || streamState is MediaPipeline.StreamState.Connecting)
             if (showSettings) SettingsPanel(settings, CaptureSession.locks()) { CaptureSession.updateSettings(it) }
         }
     }
@@ -205,6 +236,41 @@ fun statusText(msg: String?): String? {
         msg.startsWith("waiting (") -> stringResource(R.string.phase_waiting, msg.removePrefix("waiting "))
         msg.startsWith("centre NOT re-based") -> stringResource(R.string.msg_rebase_failed, Regex("""yaw (-?[\d.,]+)""").find(msg)?.groupValues?.get(1) ?: "?")
         else -> msg
+    }
+}
+
+/**
+ * Guide lines over the live picture, for aligning the camera at mounting (is it level, where is the picture
+ * centre): a square grid of dashed lines, symmetric around the centre (spacing = a sixth of the picture
+ * height); the two centre lines are coloured and a ring marks the centre. Same drawing as in the browser
+ * pages (web/control.js). An overlay of the app only — never part of stream, recording or snapshot.
+ */
+@Composable
+private fun GuideLines(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height   // (inside buildList, `size` would be the list's)
+        val step = h / 6f
+        val cx = w / 2f
+        val cy = h / 2f
+        val px = 1.dp.toPx()
+        val shade = Color.Black.copy(alpha = 0.45f)
+        val light = Color.White.copy(alpha = 0.85f)
+        val centre = Color(0xFFFFD54A)
+        val dashes = PathEffect.dashPathEffect(floatArrayOf(6 * px, 6 * px))
+        val centreDashes = PathEffect.dashPathEffect(floatArrayOf(12 * px, 6 * px))
+        // (from, to, is a centre line)
+        val lines = buildList {
+            var k = -((cx - 1f) / step).toInt()
+            while (cx + k * step < w) { add(Triple(Offset(cx + k * step, 0f), Offset(cx + k * step, h), k == 0)); k++ }
+            k = -((cy - 1f) / step).toInt()
+            while (cy + k * step < h) { add(Triple(Offset(0f, cy + k * step), Offset(w, cy + k * step), k == 0)); k++ }
+        }
+        // dark underlay first, so the lines stay visible on a bright picture
+        lines.forEach { (a, b, c) -> drawLine(shade, a, b, strokeWidth = 3 * px, pathEffect = if (c) centreDashes else dashes) }
+        drawCircle(shade, radius = step / 5f, center = Offset(cx, cy), style = Stroke(3.5f * px))
+        lines.forEach { (a, b, c) -> drawLine(if (c) centre else light, a, b, strokeWidth = if (c) 1.5f * px else px, pathEffect = if (c) centreDashes else dashes) }
+        drawCircle(centre, radius = step / 5f, center = Offset(cx, cy), style = Stroke(1.5f * px))
     }
 }
 
@@ -571,9 +637,24 @@ private fun SettingsPanel(s: CaptureSettings, lk: CaptureSession.Locks, onChange
             ToggleRow(stringResource(R.string.keep_background), s.keepInBackground) { onChange(s.copy(keepInBackground = it)) }
             Text(stringResource(if (s.keepInBackground) R.string.keep_background_on_hint else R.string.keep_background_off_hint),
                 style = MaterialTheme.typography.bodySmall, color = dim)
+            ToggleRow(stringResource(R.string.update_setting), s.updateCheck) { onChange(s.copy(updateCheck = it)) }
             HorizontalDivider()
-            Text("CamLeon " + de.camleon.BuildConfig.VERSION_NAME + if (de.camleon.BuildConfig.DEBUG) " · debug" else "",
-                style = MaterialTheme.typography.labelSmall, color = dim)
+            // Version + result of the update check; "Check now" also brings the update dialog back after a "Later".
+            val check by AppUpdate.check.collectAsState()
+            val ignoredVersion by AppUpdate.ignored.collectAsState()
+            val checkText = when (val c = check) {
+                AppUpdate.Check.Idle -> ""
+                AppUpdate.Check.Checking -> stringResource(R.string.update_state_checking)
+                AppUpdate.Check.UpToDate -> stringResource(R.string.update_state_current)
+                is AppUpdate.Check.Available -> stringResource(if (c.release.version == ignoredVersion) R.string.update_state_ignored else R.string.update_state_available, c.release.version)
+                is AppUpdate.Check.Failed -> stringResource(R.string.update_state_failed)
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("CamLeon " + de.camleon.BuildConfig.VERSION_NAME + (if (de.camleon.BuildConfig.DEBUG) " · debug" else "") + (if (checkText.isEmpty()) "" else " · $checkText"),
+                    Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = dim)
+                if (check is AppUpdate.Check.Available) TextButton(onClick = { AppUpdate.showAgain() }) { Text(stringResource(R.string.update_show)) }
+                TextButton(enabled = check != AppUpdate.Check.Checking, onClick = { AppUpdate.checkNow(byUser = true) }) { Text(stringResource(R.string.update_check_now)) }
+            }
         }
     }
 }
@@ -598,6 +679,67 @@ private fun qrBitmap(text: String, size: Int): Bitmap {
     val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 1))
     val px = IntArray(size * size) { i -> if (matrix.get(i % size, i / size)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
     return Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888)
+}
+
+/**
+ * A newer release exists ([AppUpdate]). Two ways to get it: the release page in the phone's browser (manual
+ * download, as always), or download + install right here. "Later" hides the dialog until the next app start
+ * or the next manual check; "Skip this version" hides it until a newer release appears (the settings still
+ * show it and can bring the dialog back). Installing ends the app, so it is not offered while stream or recording run
+ * ([mediaBusy]); debug builds cannot update themselves and only get the page.
+ */
+@Composable
+private fun UpdateDialog(mediaBusy: Boolean) {
+    val check by AppUpdate.check.collectAsState()
+    val install by AppUpdate.install.collectAsState()
+    val dismissed by AppUpdate.dismissed.collectAsState()
+    val ignored by AppUpdate.ignored.collectAsState()
+    val requested by AppUpdate.requested.collectAsState()
+    val release = (check as? AppUpdate.Check.Available)?.release ?: return
+    if (!AppUpdate.promptDue(release.version, dismissed, ignored, requested)) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var askedPermission by remember { mutableStateOf(false) }
+    val busy = install is AppUpdate.Install.Downloading || install == AppUpdate.Install.Installing
+    val selfUpdate = AppUpdate.canSelfUpdate && release.apkUrl != null
+    AlertDialog(
+        onDismissRequest = { if (!busy) AppUpdate.dismiss(release.version) },
+        title = { Text(stringResource(R.string.update_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.update_text, release.version, AppUpdate.installedVersion))
+                when (val i = install) {
+                    AppUpdate.Install.Idle -> {}
+                    is AppUpdate.Install.Downloading -> {
+                        Text(stringResource(R.string.update_downloading, i.percent))
+                        LinearProgressIndicator(progress = { i.percent / 100f }, modifier = Modifier.fillMaxWidth())
+                    }
+                    AppUpdate.Install.Installing -> Text(stringResource(R.string.update_installing))
+                    is AppUpdate.Install.Failed -> Text(stringResource(R.string.update_failed, i.message), color = MaterialTheme.colorScheme.error)
+                }
+                if (selfUpdate && !busy) {
+                    if (mediaBusy) Text(stringResource(R.string.update_busy), color = MaterialTheme.colorScheme.error)
+                    else if (askedPermission && AppUpdate.needsInstallPermission(context)) Text(stringResource(R.string.update_permission))
+                    Text(stringResource(R.string.update_install_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                TextButton(enabled = !busy, onClick = { AppUpdate.openDownloadPage(context) }) { Text(stringResource(R.string.update_page)) }
+                if (selfUpdate) TextButton(enabled = !busy && !mediaBusy, onClick = {
+                    // Android's "install unknown apps" switch for CamLeon comes first (once); then the same button starts the update.
+                    if (AppUpdate.needsInstallPermission(context)) { askedPermission = true; AppUpdate.openInstallPermission(context) }
+                    else AppUpdate.downloadAndInstall(context)
+                }) { Text(stringResource(R.string.update_install)) }
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(enabled = !busy, onClick = { AppUpdate.ignore(release.version) }) { Text(stringResource(R.string.update_ignore)) }
+                TextButton(enabled = !busy, onClick = { AppUpdate.dismiss(release.version) }) { Text(stringResource(R.string.update_later)) }
+            }
+        },
+    )
 }
 
 /** Confirmation before [AppQuit]; names what is still running (stream / recording / tracking). */

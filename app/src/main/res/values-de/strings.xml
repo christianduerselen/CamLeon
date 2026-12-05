@@ -98,6 +98,7 @@
     <string name="camera_chip">Kamera: %1$s</string>
     <string name="zoom_label">Zoom %1$s×</string>
     <string name="zoom_hint">Zoom schneidet das Sensorbild vor der Skalierung zu (bis etwa 2× verlustfrei bei 1080p). Der Gimbal trackt mit eigener Kamera und sieht ihn nicht.</string>
+    <string name="guide_lines">Hilfslinien</string>
     <string name="phone_section">Handy</string>
     <string name="display_label">Display</string>
     <string name="scr_on">an lassen</string>
@@ -107,6 +108,29 @@
     <string name="keep_background">Im Hintergrund weiterlaufen</string>
     <string name="keep_background_off_hint">Wegwischen aus der App-Übersicht beendet CamLeon (eine laufende Aufnahme wird vorher gespeichert).</string>
     <string name="keep_background_on_hint">Nur „Beenden“ beendet CamLeon; Wegwischen aus der App-Übersicht lässt alles weiterlaufen.</string>
+    <string name="update_title">Update verfügbar</string>
+    <string name="update_text">CamLeon %1$s ist verfügbar (installiert: %2$s).</string>
+    <string name="update_install">Laden und installieren</string>
+    <string name="update_page">Download-Seite öffnen</string>
+    <string name="update_later">Später</string>
+    <string name="update_ignore">Version ignorieren</string>
+    <string name="update_state_ignored">%1$s verfügbar (ignoriert)</string>
+    <string name="update_install_note">CamLeon wird bei der Installation beendet und muss danach wieder geöffnet werden. Android fragt eventuell nach einer Bestätigung.</string>
+    <string name="update_busy">Zuerst Streaming und Aufnahme beenden.</string>
+    <string name="update_downloading">Lade … %1$d %%</string>
+    <string name="update_installing">Installiere …</string>
+    <string name="update_failed">Update fehlgeschlagen: %1$s</string>
+    <string name="update_permission">Erlaube CamLeon auf der nächsten Seite, Apps zu installieren, und starte das Update dann erneut.</string>
+    <string name="update_setting">Beim App-Start nach Updates suchen</string>
+    <string name="update_check_now">Jetzt prüfen</string>
+    <string name="update_state_checking">prüfe …</string>
+    <string name="update_state_current">aktuell</string>
+    <string name="update_state_available">%1$s verfügbar</string>
+    <string name="update_state_failed">Prüfung fehlgeschlagen</string>
+    <string name="update_show">Update …</string>
+    <string name="update_done_title">CamLeon %1$s installiert</string>
+    <string name="update_done_text">Tippen, um CamLeon wieder zu öffnen.</string>
+    <string name="update_channel">Updates</string>
 
     <string name="msg_preparing">Gimbal wird vorbereitet…</string>
     <string name="msg_not_connected_tracking">Gimbal nicht verbunden — Tracking startet, sobald verbunden</string>

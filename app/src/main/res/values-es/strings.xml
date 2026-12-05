@@ -105,6 +105,7 @@
     <string name="camera_chip">Cámara: %1$s</string>
     <string name="zoom_label">Zoom %1$s×</string>
     <string name="zoom_hint">El zoom recorta la imagen del sensor antes de escalar (sin pérdida hasta unos 2× en 1080p). El gimbal sigue con su propia cámara y no lo ve.</string>
+    <string name="guide_lines">Líneas guía</string>
     <string name="phone_section">Teléfono</string>
     <string name="display_label">Pantalla</string>
     <string name="scr_on">mantener encendida</string>
@@ -114,6 +115,29 @@
     <string name="keep_background">Seguir en segundo plano</string>
     <string name="keep_background_off_hint">Deslizar CamLeon fuera de las apps recientes la cierra (una grabación en curso se guarda antes).</string>
     <string name="keep_background_on_hint">Solo «Salir» cierra CamLeon; deslizarla fuera de las apps recientes lo deja todo en marcha.</string>
+    <string name="update_title">Actualización disponible</string>
+    <string name="update_text">CamLeon %1$s está disponible (instalado: %2$s).</string>
+    <string name="update_install">Descargar e instalar</string>
+    <string name="update_page">Abrir la página de descarga</string>
+    <string name="update_later">Más tarde</string>
+    <string name="update_ignore">Omitir esta versión</string>
+    <string name="update_state_ignored">%1$s disponible (omitida)</string>
+    <string name="update_install_note">CamLeon se cierra durante la instalación y hay que volver a abrirlo después. Android puede pedir confirmación.</string>
+    <string name="update_busy">Detén primero la transmisión y la grabación.</string>
+    <string name="update_downloading">Descargando … %1$d %%</string>
+    <string name="update_installing">Instalando …</string>
+    <string name="update_failed">Error de actualización: %1$s</string>
+    <string name="update_permission">Permite que CamLeon instale aplicaciones en la pantalla siguiente y vuelve a iniciar la actualización.</string>
+    <string name="update_setting">Buscar actualizaciones al iniciar la app</string>
+    <string name="update_check_now">Comprobar ahora</string>
+    <string name="update_state_checking">comprobando …</string>
+    <string name="update_state_current">actualizado</string>
+    <string name="update_state_available">%1$s disponible</string>
+    <string name="update_state_failed">error al comprobar</string>
+    <string name="update_show">Actualizar …</string>
+    <string name="update_done_title">CamLeon %1$s instalado</string>
+    <string name="update_done_text">Toca para volver a abrir CamLeon.</string>
+    <string name="update_channel">Actualizaciones</string>
 
     <!-- status messages produced by the session (English keys, translated here) -->
     <string name="msg_preparing">preparando el gimbal…</string>

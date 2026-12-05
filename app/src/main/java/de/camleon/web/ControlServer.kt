@@ -2,6 +2,7 @@ package de.camleon.web
 
 import android.content.Context
 import android.util.Log
+import de.camleon.AppUpdate
 import de.camleon.BuildConfig
 import de.camleon.CaptureSession
 import de.camleon.ble.CrcCalib
@@ -20,8 +21,8 @@ import org.json.JSONObject
  *   POST /api/recording?on=true|false
  *   POST /api/tracking?on=true|false
  *   POST /api/settings?url=&streamAutoStart=&recordAutoStart=&quality=&bitrate=&audio=&previewQuality=
- *                      &sport=&variant=&youth=&yawRange=&acceleration=&speed=   (any subset; yawRange/acceleration ignored while tracking runs; speed = pad speed 10..100;
- *                      bitrate = video kbit/s, 0 = automatic, applies live)
+ *                      &sport=&variant=&youth=&yawRange=&acceleration=&speed=&guides=   (any subset; yawRange/acceleration ignored while tracking runs; speed = pad speed 10..100;
+ *                      bitrate = video kbit/s, 0 = automatic, applies live; guides = guide lines over the live picture in app and browser)
  *   Gimbal manual control / pan range (also tracking override):
  *   POST /api/gimbal/move?yaw=-100..100&pitch=-100..100   (0,0 = stop)   POST /api/gimbal/stop
  *   POST /api/gimbal/home?axis=yaw|pitch|both (drive the axis to 0°)   POST /api/gimbal/home/cancel
@@ -34,6 +35,8 @@ import org.json.JSONObject
  *   GET  /api/recordings                       list {recordings:[{name,size,modified,durationMs,recording,playable,deletable}],totalBytes}
  *   GET  /api/recordings/file?name=&download=1 the MP4 (Range requests supported; download=1 → attachment)
  *   POST /api/recordings/delete?name=
+ *   Update: POST /api/update/check   ask GitHub for the latest release now (result: status.update). Installing
+ *           is offered in the phone UI only — it ends the app, and somebody has to open it again there.
  */
 class ControlServer(private val context: Context, port: Int = DEFAULT_PORT) : NanoHTTPD(port) {
 
@@ -149,6 +152,9 @@ class ControlServer(private val context: Context, port: Int = DEFAULT_PORT) : Na
                     val jpg = CaptureSession.camera.snapshotJpeg() ?: CaptureSession.media.snapshotJpeg() ?: return newFixedLengthResponse(Response.Status.SERVICE_UNAVAILABLE, MIME_PLAINTEXT, "camera not running")
                     newFixedLengthResponse(Response.Status.OK, "image/jpeg", java.io.ByteArrayInputStream(jpg), jpg.size.toLong()).also { it.addHeader("Cache-Control", "no-store") }
                 }
+
+                // "as" (debug builds only): compare against another installed version, to try the update dialog
+                uri == "/api/update/check" && post -> { AppUpdate.checkNow(byUser = true, pretendInstalled = param("as")); json(CaptureSession.statusJson()) }
 
                 uri == "/api/recordings" -> json(CaptureSession.recordings.toJson())
                 uri == "/api/recordings/file" -> {

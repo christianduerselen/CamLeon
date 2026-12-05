@@ -23,6 +23,8 @@
   html, body { height:100%; margin:0; background:#000; color:var(--fg); font:15px/1.4 system-ui,sans-serif;
                overflow:hidden; overscroll-behavior:none; touch-action:manipulation; -webkit-user-select:none; user-select:none; }
   #pv { position:fixed; inset:0; width:100%; height:100%; object-fit:contain; background:#000; }
+  /* guide lines: same box and same letterboxing as the picture; taps go through to the picture */
+  #guides { position:fixed; inset:0; width:100%; height:100%; z-index:1; pointer-events:none; }
   .ov { position:fixed; z-index:2; }
   /* top strip: back link, the three switches, status pills */
   #top { top:0; left:0; right:0; display:flex; gap:6px; align-items:center; flex-wrap:wrap;
@@ -41,7 +43,10 @@
   button.sw { cursor:pointer; padding:6px 12px; border:1px solid rgba(255,255,255,.35); touch-action:manipulation; }
   button.sw:disabled { opacity:.4; cursor:default; }
   button.sw.off { color:var(--fg); }
-  #fs { margin-left:auto; padding:3px 10px; font-size:16px; line-height:1; cursor:pointer; }
+  /* icon buttons on the right (guide lines, fullscreen): a full finger-sized target, 44 x 40 px */
+  #gd, #fs { width:44px; height:40px; padding:0; display:inline-flex; align-items:center; justify-content:center; line-height:1;
+             cursor:pointer; border:1px solid rgba(255,255,255,.35); touch-action:manipulation; }
+  #gd { margin-left:auto; } #fs { font-size:22px; } #fs[hidden] { display:none; }
   /* bottom-right: the pad */
   #padbox { right:calc(12px + env(safe-area-inset-right)); bottom:calc(12px + env(safe-area-inset-bottom)); }
   .pad { display:grid; grid-template-columns:repeat(3,64px); grid-template-rows:repeat(3,64px); gap:6px; }
@@ -84,6 +89,7 @@
 </head>
 <body>
 <video id="pv" autoplay playsinline muted></video>
+<svg id="guides" viewBox="0 0 1600 900" style="display:none"></svg>
 
 <div id="top" class="ov">
   <a class="back" href="/">‹ CamLeon</a>
@@ -94,7 +100,8 @@
   <span class="pill" id="pGimbal"></span>
   <span class="pill" id="pPhone"></span>
   <span class="pill off" id="pPv"></span>
-  <button class="pill" id="fs" onclick="toggleFullscreen()" title="Fullscreen" style="display:none">⛶</button>
+  <button class="pill" id="gd" onclick="toggleGuides()"><svg width="24" height="24" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="15" rx="2"/><path d="M6.5 1.5v15M11.5 1.5v15M1.5 6.5h15M1.5 11.5h15"/></svg></button>
+  <button class="pill" id="fs" onclick="toggleFullscreen()" title="Fullscreen" hidden>⛶</button>
 </div>
 
 <div id="mid" class="ov">
@@ -155,6 +162,12 @@ function zoomStep(dir) {
   z.value = Math.min(Number(z.max), Math.max(Number(z.min), v)); zoomShow(); zoomSave();
 }
 
+// guide lines for aligning the camera: one persisted switch on the phone, shared with the app and the control page
+let guidesOn = false;
+const guides = CamLeon.guides($('guides'));
+$('gd').title = t('guides'); $('gd').setAttribute('aria-label', t('guides'));
+function toggleGuides() { post('/api/settings?guides=' + !guidesOn).then(refresh); }
+
 // ---- the three switches + status strip -------------------------------------------------------
 let state = { tracking: false, streaming: false, recording: false };
 function pill(el, text, cls, show = true) { el.textContent = text; el.className = el.classList.contains('sw') ? 'pill sw ' + (cls || '') : 'pill ' + (cls || ''); el.style.display = show ? '' : 'none'; }
@@ -181,6 +194,7 @@ async function refresh() {
     const ready = !!g.connected;
     state = { tracking: !!trk.on, streaming: !!(st.on || st.state === 'connecting'), recording: !!rec.on };
     if (cfg.manualSpeed && document.activeElement !== $('spd')) { $('spd').value = cfg.manualSpeed; $('spdV').textContent = cfg.manualSpeed; }
+    guidesOn = !!cfg.guideLines; guides.show(guidesOn); $('gd').classList.toggle('on', guidesOn);
     // tracking: needs the gimbal
     if (!ready) pill($('swTrack'), t('tracking') + ' · ' + t('noGimbal'), 'err');
     else if (trk.gimbalActive) pill($('swTrack'), t('tracking') + ' · ' + t('running'), 'on');
@@ -307,7 +321,7 @@ keepAwake();
 
 // ---- fullscreen (Android/desktop; iOS Safari has no page fullscreen → "Add to Home Screen") ----
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-if (document.documentElement.requestFullscreen && !standalone) $('fs').style.display = '';
+if (document.documentElement.requestFullscreen && !standalone) $('fs').hidden = false;
 async function toggleFullscreen() {
   try {
     if (document.fullscreenElement) { await document.exitFullscreen(); return; }
